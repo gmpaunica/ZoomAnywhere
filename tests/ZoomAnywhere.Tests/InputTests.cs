@@ -16,6 +16,14 @@ internal static class InputTests
         ("second button after reset does not lose pending release", () => { var g=new InputGate(); g.Button(1,true,true); g.Button(2,true,false); Check.True(g.Button(1,false,false).Consume); Check.False(g.Button(2,false,false).Consume); }),
         ("escape key repeat and release are consumed", () => { var g=new InputGate(); Check.Equal(new InputDecision(true,true),g.Key(27,true,true)); Check.True(g.Key(27,true,false).Consume); Check.True(g.Key(27,false,false).Consume); }),
         ("typing exits before key passes", () => { var g=new InputGate(); Check.Equal(new InputDecision(false,true),g.Key(65,true,true)); }),
+        ("failed native reset suppresses a fresh typing key and release", () =>
+        {
+            var m=new FakeMagnifier(); using var s=new ZoomSession(m,new(0,0,1920,1080)); s.Wheel(120,new(600,400)); m.FailApply=true;
+            var g=new InputGate(); var result=g.Key(13,true,s.IsZoomed,() => {s.Reset();return !s.IsZoomed;});
+            Check.True(result.Consume); Check.True(s.IsZoomed); Check.True(g.Key(13,false,s.IsZoomed).Consume);
+        }),
+        ("escape held before zoom keeps its forwarded release", () => { var g=new InputGate(); Check.False(g.Key(27,true,false).Consume); Check.Equal(new InputDecision(false,true),g.Key(27,true,true)); Check.False(g.Key(27,false,false).Consume); }),
+        ("failed reset consumes repeat without swallowing a forwarded release", () => { var g=new InputGate(); g.Key(13,true,false); Check.True(g.Key(13,true,true,() => false).Consume); Check.False(g.Key(13,false,true).Consume); }),
         ("releasing modifier preserves zoom", () => { var g=new InputGate(); Check.Equal(new InputDecision(false,false),g.Key(17,false,true)); }),
         ("unapproved app receives original wheel", () => { var g=new InputGate(); Check.Equal(new InputDecision(false,false),g.Wheel(true,false,false,false)); }),
         ("approved chord consumes wheel without resetting", () => { var g=new InputGate(); Check.Equal(new InputDecision(true,false),g.Wheel(true,true,false,false)); }),

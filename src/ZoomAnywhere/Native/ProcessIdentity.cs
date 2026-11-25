@@ -30,9 +30,10 @@ public static class ProcessIdentity
 
     internal static nint Root(nint hwnd) => hwnd == 0 ? 0 : NativeMethods.GetAncestor(hwnd, 2);
     internal static uint ProcessId(nint hwnd) { NativeMethods.GetWindowThreadProcessId(hwnd,out var id); return id; }
-    internal static nint PointerWindow()
+    internal static nint PointerWindow(NativeMethods.Point? point=null)
     {
-        return NativeMethods.GetPhysicalCursorPos(out var p) ? Root(NativeMethods.WindowFromPoint(p)) : 0;
+        if(point is { } supplied) return NativeMethods.WindowFromPoint(supplied);
+        return NativeMethods.GetPhysicalCursorPos(out var p) ? NativeMethods.WindowFromPoint(p) : 0;
     }
 
     public static IReadOnlyList<OpenApp> OpenWindows()

@@ -1,5 +1,6 @@
 using ZoomAnywhere.Core;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace ZoomAnywhere.Storage;
 
@@ -11,7 +12,7 @@ public sealed class SettingsStore(string path)
         if (!File.Exists(path)) return new(new(),null,true);
         try
         {
-            var settings = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(path)) ?? throw new ArgumentException("Settings are empty.");
+            var settings = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(path),new JsonSerializerOptions {UnmappedMemberHandling=JsonUnmappedMemberHandling.Disallow}) ?? throw new ArgumentException("Settings are empty.");
             settings.Validate();
             return new(settings,null,false);
         }

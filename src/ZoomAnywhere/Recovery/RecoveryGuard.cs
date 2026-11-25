@@ -74,11 +74,7 @@ internal sealed class RecoveryGuard : IDisposable
                 Thread.MemoryBarrier();
                 if (record.ReadInt32(4) != generation) continue;
                 if (!isOwned) return 0;
-                using var magnifier = new NativeMagnifier();
-                var actual = magnifier.Read();
-                if (RecoveryPolicy.ShouldReset(true,current,actual) || RecoveryPolicy.ShouldReset(true,prior,actual))
-                    magnifier.Apply(ZoomTransform.Identity);
-                return 0;
+                return RecoveryRunner.Recover(() => new NativeMagnifier(),current,prior,Thread.Sleep) ? 0 : 1;
             }
             return 1;
         }

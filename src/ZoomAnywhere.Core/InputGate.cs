@@ -6,6 +6,7 @@ public sealed class InputGate
 {
     private readonly HashSet<int> consumedButtons = [];
     private readonly HashSet<int> consumedKeys = [];
+    private readonly HashSet<int> forwardedKeys = [];
 
     public static bool Matches(ZoomModifier modifier,bool control,bool alt,bool shift,bool windows) =>
         control && !shift && !windows && alt == (modifier == ZoomModifier.ControlAlt);
@@ -21,15 +22,21 @@ public sealed class InputGate
         return default;
     }
 
-    public InputDecision Key(int key,bool down,bool zoomed)
+    public InputDecision Key(int key,bool down,bool zoomed,Func<bool>? reset=null)
     {
         if (consumedKeys.Contains(key))
         {
             if (!down) consumedKeys.Remove(key);
             return new(true, false);
         }
-        if (!down || !zoomed || IsModifier(key)) return default;
-        if (key == 27) { consumedKeys.Add(key); return new(true, true); }
+        if (!down) { forwardedKeys.Remove(key); return default; }
+        if (!zoomed || IsModifier(key)) { forwardedKeys.Add(key); return default; }
+        var wasForwarded=forwardedKeys.Contains(key);
+        var resetSucceeded=reset?.Invoke() ?? true;
+        if ((!resetSucceeded || key==27) && !wasForwarded) { consumedKeys.Add(key); return new(true,true); }
+        // Suppress a repeat on failure, but preserve the release if its original down was forwarded.
+        if (!resetSucceeded) return new(true,true);
+        forwardedKeys.Add(key);
         return new(false, true);
     }
 

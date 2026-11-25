@@ -97,7 +97,7 @@ internal sealed class InputService : IDisposable
             if(msg is 0x20A or 0x20E)
             {
                 var eligible=!paused && hotkey && recovery.IsAlive && !targets.OtherMagnifierRunning &&
-                    (mouse.Flags&1)==0 && !AnyButtonDown() && targets.FreshEligibility().Allowed;
+                    (mouse.Flags&1)==0 && !AnyButtonDown() && targets.FreshEligibility(mouse.Point).Allowed;
                 decision=gate.Wheel(Chord(),eligible,msg==0x20E,session.IsZoomed);
                 if(decision.Reset) session.Reset();
                 else if(decision.Consume)
@@ -128,8 +128,7 @@ internal sealed class InputService : IDisposable
         {
             var key=Marshal.PtrToStructure<NativeMethods.KeyData>(data);
             var down=(int)message is 0x100 or 0x104;
-            var decision=gate.Key((int)key.Key,down,session.IsZoomed);
-            if(decision.Reset) session.Reset();
+            var decision=gate.Key((int)key.Key,down,session.IsZoomed,() => { session.Reset(); return !session.IsZoomed; });
             CheckError();
             if(decision.Consume) return 1;
         }

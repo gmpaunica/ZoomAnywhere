@@ -5,7 +5,7 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
-        var tests = PolicyTests.All.Concat(ZoomTests.All).Concat(InputTests.All).Concat(SettingsTests.All).ToArray();
+        var tests = PolicyTests.All.Concat(ZoomTests.All).Concat(InputTests.All).Concat(SettingsTests.All).Concat(RecoveryTests.All).Concat(MonitorTests.All).ToArray();
         var failed = 0;
         foreach (var (name, test) in tests)
         {

@@ -61,10 +61,12 @@ powershell -ExecutionPolicy Bypass -File scripts/build.ps1
 
 The scripts download the official .NET 10.0.404 SDK to ignored `.tools/` and verify its published SHA-512. They do not install a system SDK or change machine-wide PATH. `build.ps1` produces a self-contained folder and ZIP under `artifacts/` plus a SHA-256 file. The runtime makes the package larger than the executable alone.
 
-Native probes briefly change the display transform, then reset it; run them with other magnifiers closed. Additional diagnostic commands accept a report file path: `--native-probe`, `--smoke-test`, `--recovery-probe`, and `--render-settings`. The layout diagnostic briefly opens the app's own settings window and exercises both displays when available.
+Native probes briefly show a harmless landmark window and change the display transform, then reset it; run them with other magnifiers closed and keep the mouse still during the coordinate check. Additional diagnostic commands accept a report file path: `--native-probe`, `--smoke-test`, `--recovery-probe`, and `--render-settings`. The layout diagnostic briefly opens the app's own settings window and exercises both displays when available.
 
 ## Validation limits
 
 Automated tests cover app policy, zoom bounds/geometry, modifier and click handling, settings, and recovery ownership. Native integration checks cover transform read-back/reset, service startup/cleanup, pause hotkey registration, singleton signaling, settings layout/DPI changes, and a controlled process-kill recovery.
 
 Real mouse/keyboard usage in a PDF reader, YouTube playback, game input pass-through, sleep/lock, and driver-specific touchpad behavior still need hands-on acceptance testing. The native checks do not substitute for those checks. See the approved design under `docs/superpowers/specs/` for the intended behavior and limitations.
+
+Known preview issue: if saving settings fails after changing **Start at sign-in**, the Windows startup choice may already have changed even though the app reports that settings were not saved. Start at sign-in is off by default; this transaction edge case is deferred.
