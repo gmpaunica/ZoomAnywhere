@@ -28,6 +28,8 @@ internal sealed class RegionRenderer : IDisposable
     private ID2D1PathGeometry? mask;
     private RegionShape? shape;
     private int width,height;
+    private Rectangle lastWindowBounds;
+    private bool visible;
     internal nint Handle=>window.Handle;
     internal long Presented {get;private set;}
 
@@ -59,8 +61,10 @@ internal sealed class RegionRenderer : IDisposable
         context.PopLayer();
         using(var border=context.CreateSolidColorBrush(new Color4(.48f,.58f,.77f,.8f))) context.DrawGeometry(mask!,border,1.2f);
         context.EndDraw().CheckError();
-        swap!.Present(0,PresentFlags.None).CheckError();composition.Commit().CheckError();Presented++;
-        NativeMethods.SetWindowPos(window.Handle,-1,(int)Math.Round(frameOrigin.X+region.Bounds.X),(int)Math.Round(frameOrigin.Y+region.Bounds.Y),w,h,0x50);
+        swap!.Present(0,PresentFlags.None).CheckError();Presented++;
+        var bounds=new Rectangle((int)Math.Round(frameOrigin.X+region.Bounds.X),(int)Math.Round(frameOrigin.Y+region.Bounds.Y),w,h);
+        if(!visible || bounds!=lastWindowBounds)
+        {NativeMethods.SetWindowPos(window.Handle,-1,bounds.X,bounds.Y,w,h,0x50);lastWindowBounds=bounds;visible=true;}
     }
 
     private void Resize(int w,int h)
@@ -70,7 +74,7 @@ internal sealed class RegionRenderer : IDisposable
         swap=dxgiFactory.CreateSwapChainForComposition(gpu.Device,new SwapChainDescription1 {Width=(uint)w,Height=(uint)h,Format=Format.B8G8R8A8_UNorm,BufferCount=2,BufferUsage=Usage.RenderTargetOutput,SampleDescription=new(1,0),SwapEffect=SwapEffect.FlipSequential,Scaling=Scaling.Stretch,AlphaMode=Vortice.DXGI.AlphaMode.Premultiplied},null);
         using var back=swap.GetBuffer<IDXGISurface>(0);
         output=context.CreateBitmapFromDxgiSurface(back,new BitmapProperties1(new(Format.B8G8R8A8_UNorm,AlphaMode.Premultiplied),96,96,BitmapOptions.Target|BitmapOptions.CannotDraw));
-        context.Target=output;visual.SetContent(swap).CheckError();width=w;height=h;
+        context.Target=output;visual.SetContent(swap).CheckError();composition.Commit().CheckError();width=w;height=h;
     }
 
     private void BuildMask(RegionShape region)
@@ -83,7 +87,7 @@ internal sealed class RegionRenderer : IDisposable
 
     internal byte[] ReadOutput()
     {if(swap is null)return [];using var back=swap.GetBuffer<ID3D11Texture2D>(0);return gpu.ReadPixels(back);}
-    internal void Hide()=>NativeMethods.SetWindowPos(window.Handle,0,0,0,0,0,0x97);
+    internal void Hide(){NativeMethods.SetWindowPos(window.Handle,0,0,0,0,0,0x97);visible=false;}
     public void Dispose()
     {Hide();context.Target=null;mask?.Dispose();output?.Dispose();swap?.Dispose();visual.Dispose();target.Dispose();composition.Dispose();context.Dispose();device.Dispose();factory.Dispose();window.Dispose();}
 

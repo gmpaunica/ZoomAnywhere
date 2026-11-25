@@ -1,0 +1,65 @@
+namespace ZoomAnywhere.Core.Regions;
+
+public sealed record RegionCandidate(RegionShape Shape,double Confidence,string Label,bool ExplicitOnly=false,bool Manual=false);
+public sealed record DetectionFrame(byte[] Bgra,int Width,int Height,long FrameId,PixelRect Client);
+public interface IRegionDetector {IReadOnlyList<RegionCandidate> Detect(DetectionFrame frame);}
+public readonly record struct WindowToken(nint Handle,uint Process,long Started);
+
+public sealed class RegionSession
+{
+    private RegionCandidate[] candidates=[];
+    private bool cycled;
+    public bool Active {get;private set;}
+    public bool Locked {get;private set;}
+    public double Scale {get;private set;}=1;
+    public RegionCandidate? Selected {get;private set;}
+    public PixelRect Crop {get;private set;}
+    public int CandidateCount=>candidates.Length;
+    public void Begin(){End();Active=true;}
+    public void Update(IEnumerable<RegionCandidate> values,PointD pointer)
+    {
+        if(!Active || Locked)return;
+        candidates=values.Where(c=>c.Shape.Contains(pointer)).OrderByDescending(c=>c.Manual).ThenBy(c=>c.ExplicitOnly).ThenByDescending(c=>Math.Floor(c.Confidence*10)).ThenBy(c=>c.Shape.Bounds.Width*c.Shape.Bounds.Height).ToArray();
+        var keep=cycled && Selected is not null?candidates.FirstOrDefault(c=>Same(c,Selected)):null;
+        Selected=keep??candidates.FirstOrDefault(c=>!c.ExplicitOnly);
+        if(Selected is not null)Crop=Selected.Shape.Bounds;
+    }
+    public void Cycle(bool backwards)
+    {
+        if(!Active || Locked || candidates.Length==0)return;
+        var current=Selected is null?-1:Array.FindIndex(candidates,c=>Same(c,Selected));
+        var next=current<0?(backwards?candidates.Length-1:0):(current+(backwards?-1:1)+candidates.Length)%candidates.Length;
+        Selected=candidates[next];Crop=Selected.Shape.Bounds;cycled=true;
+    }
+    public bool Wheel(int delta,PointD pointer,double maximum)
+    {
+        if(!Active || Selected is null)return false;
+        Locked=true;
+        Scale=Math.Clamp(Scale*Math.Pow(1.2,Math.Clamp(delta/120d,-100,100)),1,maximum);
+        Crop=RegionCrop.Zoom(Selected.Shape.Bounds,Crop,Scale,pointer);return true;
+    }
+    public void Pan(PointD pointer)
+    {
+        if(!Locked || Scale<=1 || Selected is null || !Selected.Shape.Contains(pointer))return;
+        var b=Selected.Shape.Bounds;var margin=Math.Min(32,Math.Min(b.Width,b.Height)/6);
+        var dx=pointer.X<b.X+margin?pointer.X-b.X-margin:pointer.X>b.Right-margin?pointer.X-b.Right+margin:0;
+        var dy=pointer.Y<b.Y+margin?pointer.Y-b.Y-margin:pointer.Y>b.Bottom-margin?pointer.Y-b.Bottom+margin:0;
+        Crop=RegionCrop.Pan(b,Crop,new(dx/Scale,dy/Scale));
+    }
+    public void End(){Active=false;Locked=false;Selected=null;Scale=1;Crop=default;candidates=[];cycled=false;}
+    private static bool Same(RegionCandidate a,RegionCandidate b)=>a.Manual==b.Manual && a.ExplicitOnly==b.ExplicitOnly && Math.Abs(a.Shape.Bounds.X-b.Shape.Bounds.X)<3 && Math.Abs(a.Shape.Bounds.Y-b.Shape.Bounds.Y)<3 && Math.Abs(a.Shape.Bounds.Width-b.Shape.Bounds.Width)<3 && Math.Abs(a.Shape.Bounds.Height-b.Shape.Bounds.Height)<3;
+}
+
+public sealed class ShapeCache
+{
+    private readonly Dictionary<WindowToken,(RegionShape Shape,double Width,double Height)> shapes=[];
+    public void Store(WindowToken window,RegionShape shape,double width,double height)
+    {RemoveWindow(window.Handle);if(shapes.Count>=32)shapes.Remove(shapes.Keys.First());shapes[window]=(shape,width,height);}
+    public bool TryGet(WindowToken window,double width,double height,out RegionShape? shape)
+    {
+        shape=null;if(!shapes.TryGetValue(window,out var entry))return false;
+        if(Math.Abs(entry.Width-width)>1 || Math.Abs(entry.Height-height)>1){shapes.Remove(window);return false;}
+        shape=entry.Shape;return true;
+    }
+    public void RemoveWindow(nint window){foreach(var key in shapes.Keys.Where(k=>k.Handle==window).ToArray())shapes.Remove(key);}
+}

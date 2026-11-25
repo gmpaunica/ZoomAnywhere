@@ -16,6 +16,7 @@ internal sealed class WindowCapture : IDisposable
     internal int Height=>item.Size.Height;
     internal bool Closed {get;private set;}
     internal long Received {get;private set;}
+    internal event Action? FrameAvailable;
 
     internal WindowCapture(GpuDevice device,nint hwnd)
     {
@@ -36,7 +37,7 @@ internal sealed class WindowCapture : IDisposable
             var frame=sender.TryGetNextFrame();
             if(frame is null) return;
             if(disposed) {frame.Dispose();return;}
-            Interlocked.Exchange(ref pending,frame)?.Dispose();Received++;
+            Interlocked.Exchange(ref pending,frame)?.Dispose();Received++;FrameAvailable?.Invoke();
         }
         catch {Closed=true;}
     }

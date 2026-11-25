@@ -41,6 +41,17 @@ public sealed record RegionShape
     }
     public RegionShape Translate(PointD delta)=>this with {Bounds=Bounds.Translate(delta),Points=Points.Select(p=>new PointD(p.X+delta.X,p.Y+delta.Y)).ToArray()};
     public RegionShape Scale(double factor)=>this with {Bounds=new(Bounds.X*factor,Bounds.Y*factor,Bounds.Width*factor,Bounds.Height*factor),Points=Points.Select(p=>new PointD(p.X*factor,p.Y*factor)).ToArray()};
+    public bool Intersects(PixelRect rectangle)
+    {
+        if(!Bounds.Intersects(rectangle))return false;
+        if(IsRectangle || Points.Any(rectangle.Contains))return true;
+        PointD[] corners=[new(rectangle.X,rectangle.Y),new(rectangle.Right,rectangle.Y),new(rectangle.Right,rectangle.Bottom),new(rectangle.X,rectangle.Bottom)];
+        if(corners.Any(Contains))return true;
+        static double Cross(PointD a,PointD b,PointD c)=>(b.X-a.X)*(c.Y-a.Y)-(b.Y-a.Y)*(c.X-a.X);
+        for(var i=0;i<Points.Length;i++)for(var j=0;j<4;j++)
+        {var a=Points[i];var b=Points[(i+1)%Points.Length];var c=corners[j];var d=corners[(j+1)%4];if(Cross(a,b,c)*Cross(a,b,d)<0 && Cross(c,d,a)*Cross(c,d,b)<0)return true;}
+        return false;
+    }
 }
 
 public static class RegionCrop

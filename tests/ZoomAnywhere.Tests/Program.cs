@@ -6,7 +6,7 @@ internal static class Program
     private static int Main(string[] args)
     {
         if(args is ["--api",var path]) { ApiProbe.Write(path); return 0; }
-        var tests = PolicyTests.All.Concat(ZoomTests.All).Concat(InputTests.All).Concat(SettingsTests.All).Concat(RecoveryTests.All).Concat(MonitorTests.All).Concat(RegionGeometryTests.All).ToArray();
+        var tests = PolicyTests.All.Concat(ZoomTests.All).Concat(InputTests.All).Concat(SettingsTests.All).Concat(RecoveryTests.All).Concat(MonitorTests.All).Concat(RegionGeometryTests.All).Concat(RegionSessionTests.All).Concat(V2SettingsTests.All).ToArray();
         var failed = 0;
         foreach (var (name, test) in tests)
         {

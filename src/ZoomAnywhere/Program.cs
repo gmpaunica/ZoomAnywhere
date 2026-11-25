@@ -16,6 +16,7 @@ internal static class Program
         if(args is ["--make-icon",var iconPath]) { using var icon=AppArtwork.CreateIcon(); using var file=File.Create(iconPath); icon.Save(file); return 0; }
         if(args is [var command,var report] && command.StartsWith("--",StringComparison.Ordinal))
         {
+            Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
             try
             {
                 var result=command switch
