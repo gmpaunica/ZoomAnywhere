@@ -21,6 +21,7 @@ internal static class Program
                 var result=command switch
                 {
                     "--native-probe" => NativeDiagnostics.Probe(),
+                    "--region-probe" => Rendering.RegionDiagnostics.Probe(report),
                     "--smoke-test" => IntegrationDiagnostics.HostSmoke(),
                     "--recovery-probe" => IntegrationDiagnostics.RecoverySmoke(),
                     "--render-settings" => IntegrationDiagnostics.RenderSettings(report+".png"),

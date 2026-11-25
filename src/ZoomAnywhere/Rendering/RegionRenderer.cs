@@ -1,0 +1,97 @@
+using System.Numerics;
+using Vortice;
+using Vortice.Direct2D1;
+using Vortice.Direct3D11;
+using Vortice.DirectComposition;
+using Vortice.DXGI;
+using Vortice.Mathematics;
+using ZoomAnywhere.Capture;
+using ZoomAnywhere.Core;
+using ZoomAnywhere.Core.Regions;
+using ZoomAnywhere.Native;
+using AlphaMode=Vortice.DCommon.AlphaMode;
+
+namespace ZoomAnywhere.Rendering;
+
+internal sealed class RegionRenderer : IDisposable
+{
+    private readonly GpuDevice gpu;
+    private readonly OverlayWindow window=new();
+    private readonly ID2D1Factory1 factory;
+    private readonly ID2D1Device device;
+    private readonly ID2D1DeviceContext context;
+    private readonly IDCompositionDevice composition;
+    private readonly IDCompositionTarget target;
+    private readonly IDCompositionVisual visual;
+    private IDXGISwapChain1? swap;
+    private ID2D1Bitmap1? output;
+    private ID2D1PathGeometry? mask;
+    private RegionShape? shape;
+    private int width,height;
+    internal nint Handle=>window.Handle;
+    internal long Presented {get;private set;}
+
+    internal RegionRenderer(GpuDevice gpu)
+    {
+        this.gpu=gpu;
+        factory=D2D1.D2D1CreateFactory<ID2D1Factory1>(FactoryType.MultiThreaded);
+        device=factory.CreateDevice(gpu.Dxgi);context=device.CreateDeviceContext(DeviceContextOptions.None);
+        composition=DComp.DCompositionCreateDevice<IDCompositionDevice>(gpu.Dxgi);
+        composition.CreateTargetForHwnd(window.Handle,true,out target).CheckError();
+        visual=composition.CreateVisual();target.SetRoot(visual).CheckError();
+    }
+
+    internal void Draw(ID3D11Texture2D source,RegionShape region,PixelRect crop,PointD frameOrigin,bool preview)
+    {
+        var w=Math.Max(1,(int)Math.Ceiling(region.Bounds.Width));var h=Math.Max(1,(int)Math.Ceiling(region.Bounds.Height));
+        if(w!=width || h!=height || swap is null) Resize(w,h);
+        if(!ReferenceEquals(shape,region)) BuildMask(region);
+        using var surface=source.QueryInterface<IDXGISurface>();
+        using var bitmap=context.CreateBitmapFromDxgiSurface(surface,new BitmapProperties1(new(Format.B8G8R8A8_UNorm,AlphaMode.Premultiplied),96,96,BitmapOptions.None));
+        context.BeginDraw();context.Clear(new Color4(0,0,0,0));
+        context.PushLayer(new LayerParameters1 {ContentBounds=new(0,0,w,h),GeometricMask=mask,MaskAntialiasMode=AntialiasMode.PerPrimitive,MaskTransform=Matrix3x2.Identity,Opacity=1},null!);
+        if(preview)
+        {
+            using var tint=context.CreateSolidColorBrush(new Color4(.35f,.39f,.45f,.16f));
+            context.FillRectangle(new RawRectF(0,0,w,h),tint);
+        }
+        else context.DrawBitmap(bitmap,new RawRectF(0,0,w,h),1,InterpolationMode.Linear,new RawRectF((float)crop.X,(float)crop.Y,(float)crop.Right,(float)crop.Bottom),null);
+        context.PopLayer();
+        using(var border=context.CreateSolidColorBrush(new Color4(.48f,.58f,.77f,.8f))) context.DrawGeometry(mask!,border,1.2f);
+        context.EndDraw().CheckError();
+        swap!.Present(0,PresentFlags.None).CheckError();composition.Commit().CheckError();Presented++;
+        NativeMethods.SetWindowPos(window.Handle,-1,(int)Math.Round(frameOrigin.X+region.Bounds.X),(int)Math.Round(frameOrigin.Y+region.Bounds.Y),w,h,0x50);
+    }
+
+    private void Resize(int w,int h)
+    {
+        context.Target=null;output?.Dispose();swap?.Dispose();output=null;swap=null;
+        using var adapter=gpu.Dxgi.GetAdapter();using var dxgiFactory=adapter.GetParent<IDXGIFactory2>();
+        swap=dxgiFactory.CreateSwapChainForComposition(gpu.Device,new SwapChainDescription1 {Width=(uint)w,Height=(uint)h,Format=Format.B8G8R8A8_UNorm,BufferCount=2,BufferUsage=Usage.RenderTargetOutput,SampleDescription=new(1,0),SwapEffect=SwapEffect.FlipSequential,Scaling=Scaling.Stretch,AlphaMode=Vortice.DXGI.AlphaMode.Premultiplied},null);
+        using var back=swap.GetBuffer<IDXGISurface>(0);
+        output=context.CreateBitmapFromDxgiSurface(back,new BitmapProperties1(new(Format.B8G8R8A8_UNorm,AlphaMode.Premultiplied),96,96,BitmapOptions.Target|BitmapOptions.CannotDraw));
+        context.Target=output;visual.SetContent(swap).CheckError();width=w;height=h;
+    }
+
+    private void BuildMask(RegionShape region)
+    {
+        mask?.Dispose();mask=factory.CreatePathGeometry();
+        using var sink=mask.Open();sink.SetFillMode(Vortice.Direct2D1.FillMode.Alternate);
+        var points=region.Points.Select(p=>new Vector2((float)(p.X-region.Bounds.X),(float)(p.Y-region.Bounds.Y))).ToArray();
+        sink.BeginFigure(points[0],FigureBegin.Filled);sink.AddLines(points[1..]);sink.EndFigure(FigureEnd.Closed);sink.Close();shape=region;
+    }
+
+    internal byte[] ReadOutput()
+    {if(swap is null)return [];using var back=swap.GetBuffer<ID3D11Texture2D>(0);return gpu.ReadPixels(back);}
+    internal void Hide()=>NativeMethods.SetWindowPos(window.Handle,0,0,0,0,0,0x97);
+    public void Dispose()
+    {Hide();context.Target=null;mask?.Dispose();output?.Dispose();swap?.Dispose();visual.Dispose();target.Dispose();composition.Dispose();context.Dispose();device.Dispose();factory.Dispose();window.Dispose();}
+
+    private sealed class OverlayWindow : NativeWindow,IDisposable
+    {
+        internal OverlayWindow()=>CreateHandle(new CreateParams {Caption="ZoomAnywhere region",Style=unchecked((int)0x88000000),ExStyle=0x082000A0});
+        protected override void WndProc(ref Message m)
+        {if(m.Msg==0x84){m.Result=-1;return;}if(m.Msg==0x21){m.Result=3;return;}base.WndProc(ref m);}
+        public void Dispose()=>DestroyHandle();
+    }
+}
