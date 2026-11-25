@@ -20,6 +20,7 @@ internal sealed class TrayContext : ApplicationContext
     private readonly string? loadError;
     private SettingsWindow? form;
     private readonly SettingsTransaction transaction;
+    private bool migrationPending;
     private bool disposed;
 
     internal TrayContext(SingleInstance instance,bool background)
@@ -30,10 +31,11 @@ internal sealed class TrayContext : ApplicationContext
         recovery=new();
         try { input=new(settings,loaded.Error is not null,recovery); }
         catch { recovery.Dispose(); throw; }
-        transaction=new(settings,store.Save,StartupRegistration.Set,input.UpdateSettings);
+        migrationPending=loaded.Migrated;
+        transaction=new(settings,Persist,StartupRegistration.Set,input.UpdateSettings,StartupRegistration.CaptureRollback);
         if(loaded.Migrated)
         {
-            try { store.Save(settings); loadError="Updated to 0.2. Hold "+settings.Activation.DisplayText+" and scroll to zoom. Release to restore. Your previous settings were backed up."; }
+            try { Persist(settings); loadError="Updated to 0.2. Hold "+settings.Activation.DisplayText+" and scroll to zoom. Release to restore. Your previous settings were backed up."; }
             catch(Exception ex) { loadError="Your settings were migrated in memory. Saving the backup failed: "+ex.Message; }
         }
         icon=AppArtwork.CreateIcon();
@@ -79,6 +81,11 @@ internal sealed class TrayContext : ApplicationContext
     private void Save(AppSettings value)
     {
         transaction.Apply(value); settings=transaction.Current;
+    }
+    private void Persist(AppSettings value)
+    {
+        if(migrationPending){SettingsUpgrade.Save(value,store.Save,StartupRegistration.CaptureRollback,StartupRegistration.Set);migrationPending=false;}
+        else store.Save(value);
     }
 
     private void OnSession(object sender,SessionSwitchEventArgs args) => input.ResetForSystemChange();

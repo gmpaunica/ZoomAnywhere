@@ -135,9 +135,12 @@ internal sealed class SettingsWindow : W.Window
             dialog.PreviewKeyDown+=(_,e)=>
             {
                 var key=e.Key==K.Key.System?e.SystemKey:e.Key;e.Handled=true;
-                if(key==K.Key.Escape){dialog.DialogResult=false;return;}
                 if(key is K.Key.LeftCtrl or K.Key.RightCtrl or K.Key.LeftAlt or K.Key.RightAlt or K.Key.LeftShift or K.Key.RightShift or K.Key.LWin or K.Key.RWin)return;
                 var mods=ShortcutModifiers.None;if(K.Keyboard.Modifiers.HasFlag(K.ModifierKeys.Control))mods|=ShortcutModifiers.Control;if(K.Keyboard.Modifiers.HasFlag(K.ModifierKeys.Alt))mods|=ShortcutModifiers.Alt;if(K.Keyboard.Modifiers.HasFlag(K.ModifierKeys.Shift))mods|=ShortcutModifiers.Shift;if(K.Keyboard.Modifiers.HasFlag(K.ModifierKeys.Windows))mods|=ShortcutModifiers.Windows;
+                var action=ShortcutRecorder.Route(K.KeyInterop.VirtualKeyFromKey(key),mods);
+                if(action==RecorderKeyAction.Cancel){dialog.DialogResult=false;return;}
+                if(action==RecorderKeyAction.Traverse){e.Handled=false;return;}
+                if(action==RecorderKeyAction.Confirm){use.RaiseEvent(new W.RoutedEventArgs(C.Button.ClickEvent));return;}
                 candidate=new(mods,K.KeyInterop.VirtualKeyFromKey(key));keys.Text=candidate.DisplayText;
                 try{candidate.Validate();error.Text=checkBinding(candidate)??"Available now. Test for shortcuts inside your app.";}catch(Exception ex){error.Text=ex.Message;}
             };

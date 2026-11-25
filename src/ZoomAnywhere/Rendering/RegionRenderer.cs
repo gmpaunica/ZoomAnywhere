@@ -31,6 +31,8 @@ internal sealed class RegionRenderer : IRegionRenderer
     private readonly IDCompositionVisual visual;
     private IDXGISwapChain1? swap;
     private ID2D1Bitmap1? output;
+    private ID2D1Bitmap1? clippedSource;
+    private uint clippedWidth,clippedHeight;
     private ID2D1PathGeometry? mask;
     private RegionShape? shape;
     private int width,height;
@@ -56,6 +58,24 @@ internal sealed class RegionRenderer : IRegionRenderer
         if(!ReferenceEquals(shape,region)) BuildMask(region);
         using var surface=source.QueryInterface<IDXGISurface>();
         using var bitmap=context.CreateBitmapFromDxgiSurface(surface,new BitmapProperties1(new(Format.B8G8R8A8_UNorm,AlphaMode.Premultiplied),96,96,BitmapOptions.None));
+        ID2D1Bitmap1 image=bitmap;
+        var imageOrigin=new PointD(0,0);
+        if(!preview && !region.IsRectangle)
+        {
+            var sourceX=(int)Math.Floor(region.Bounds.X);var sourceY=(int)Math.Floor(region.Bounds.Y);
+            var sourceW=(int)Math.Ceiling(region.Bounds.Right)-sourceX;var sourceH=(int)Math.Ceiling(region.Bounds.Bottom)-sourceY;
+            if(clippedSource is null || clippedWidth!=sourceW || clippedHeight!=sourceH)
+            {
+                clippedSource?.Dispose();clippedWidth=(uint)sourceW;clippedHeight=(uint)sourceH;
+                clippedSource=context.CreateBitmap(new SizeI(sourceW,sourceH),0,0,new BitmapProperties1(new(Format.B8G8R8A8_UNorm,AlphaMode.Premultiplied),96,96,BitmapOptions.Target));
+            }
+            // Clear excluded source texels before filtering/scaling. A destination mask alone
+            // could reveal pixels from a concave notch, including through linear filter taps.
+            context.Target=clippedSource;context.BeginDraw();context.Clear(new Color4(0,0,0,0));
+            context.PushLayer(new LayerParameters1 {ContentBounds=new(0,0,sourceW,sourceH),GeometricMask=mask,MaskAntialiasMode=AntialiasMode.Aliased,MaskTransform=Matrix3x2.CreateTranslation((float)region.Bounds.X-sourceX,(float)region.Bounds.Y-sourceY),Opacity=1},null!);
+            context.DrawBitmap(bitmap,new RawRectF(0,0,sourceW,sourceH),1,InterpolationMode.NearestNeighbor,new RawRectF(sourceX,sourceY,sourceX+sourceW,sourceY+sourceH),null);
+            context.PopLayer();context.EndDraw().CheckError();context.Target=output;image=clippedSource;imageOrigin=new(sourceX,sourceY);
+        }
         context.BeginDraw();context.Clear(new Color4(0,0,0,0));
         context.PushLayer(new LayerParameters1 {ContentBounds=new(0,0,w,h),GeometricMask=mask,MaskAntialiasMode=AntialiasMode.PerPrimitive,MaskTransform=Matrix3x2.Identity,Opacity=1},null!);
         if(preview)
@@ -63,7 +83,7 @@ internal sealed class RegionRenderer : IRegionRenderer
             using var tint=context.CreateSolidColorBrush(new Color4(.35f,.39f,.45f,.16f));
             context.FillRectangle(new RawRectF(0,0,w,h),tint);
         }
-        else context.DrawBitmap(bitmap,new RawRectF(0,0,w,h),1,InterpolationMode.Linear,new RawRectF((float)crop.X,(float)crop.Y,(float)crop.Right,(float)crop.Bottom),null);
+        else context.DrawBitmap(image,new RawRectF(0,0,w,h),1,InterpolationMode.Linear,new RawRectF((float)(crop.X-imageOrigin.X),(float)(crop.Y-imageOrigin.Y),(float)(crop.Right-imageOrigin.X),(float)(crop.Bottom-imageOrigin.Y)),null);
         context.PopLayer();
         using(var border=context.CreateSolidColorBrush(new Color4(.48f,.58f,.77f,.8f))) context.DrawGeometry(mask!,border,1.2f);
         context.EndDraw().CheckError();
@@ -95,11 +115,15 @@ internal sealed class RegionRenderer : IRegionRenderer
     {if(swap is null)return [];using var back=swap.GetBuffer<ID3D11Texture2D>(0);return gpu.ReadPixels(back);}
     public void Hide(){NativeMethods.SetWindowPos(window.Handle,0,0,0,0,0,0x97);visible=false;}
     public void Dispose()
-    {Hide();context.Target=null;mask?.Dispose();output?.Dispose();swap?.Dispose();visual.Dispose();target.Dispose();composition.Dispose();context.Dispose();device.Dispose();factory.Dispose();window.Dispose();}
+    {Hide();context.Target=null;mask?.Dispose();clippedSource?.Dispose();output?.Dispose();swap?.Dispose();visual.Dispose();target.Dispose();composition.Dispose();context.Dispose();device.Dispose();factory.Dispose();window.Dispose();}
 
     private sealed class OverlayWindow : NativeWindow,IDisposable
     {
-        internal OverlayWindow()=>CreateHandle(new CreateParams {Caption="ZoomAnywhere region",Style=unchecked((int)0x88000000),ExStyle=0x082000A0});
+        internal OverlayWindow()
+        {
+            CreateHandle(new CreateParams {Caption="ZoomAnywhere region",Style=unchecked((int)0x88000000),ExStyle=0x082800A0});
+            if(!NativeMethods.SetLayeredWindowAttributes(Handle,0,255,2))throw new InvalidOperationException("Transparent input overlay could not initialize.");
+        }
         protected override void WndProc(ref Message m)
         {if(m.Msg==0x84){m.Result=-1;return;}if(m.Msg==0x21){m.Result=3;return;}base.WndProc(ref m);}
         public void Dispose()=>DestroyHandle();

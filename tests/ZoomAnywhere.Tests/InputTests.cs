@@ -33,6 +33,9 @@ internal static class InputTests
         ,("hold release restores inactive state",()=>{var h=new HoldState();Check.True(h.Press(true));h.Release();Check.False(h.Active);Check.False(h.Blocked);})
         ,("cancel prevents rearming on key repeat",()=>{var h=new HoldState();h.Press(true);h.Cancel();Check.False(h.Press(true));h.Release();Check.True(h.Press(true));})
         ,("focus cancellation while idle permits the next fresh press",()=>{var h=new HoldState();h.Cancel();Check.True(h.Press(true));})
+        ,("terminal region failure returns subsequent wheel and click input",()=>{var h=new HoldState();h.Press(true);h.ObserveSession(3,3,false);Check.False(h.Active);Check.True(h.Blocked);var g=new InputGate();Check.False(g.Wheel(h.Active,true,false,h.Active).Consume);Check.False(g.Button(1,true,h.Active).Consume);h.Release();Check.True(h.Press(true));})
+        ,("pending and obsolete region replies cannot cancel a fresh hold",()=>{var h=new HoldState();h.Press(true);h.ObserveSession(3,2,false);Check.True(h.Active);h.ObserveSession(3,3,true);Check.True(h.Active);})
+        ,("shortcut recorder preserves bare keyboard navigation and confirmation",()=>{Check.Equal(RecorderKeyAction.Traverse,ShortcutRecorder.Route(9,ShortcutModifiers.None));Check.Equal(RecorderKeyAction.Traverse,ShortcutRecorder.Route(9,ShortcutModifiers.Shift));Check.Equal(RecorderKeyAction.Confirm,ShortcutRecorder.Route(13,ShortcutModifiers.None));Check.Equal(RecorderKeyAction.Confirm,ShortcutRecorder.Route(32,ShortcutModifiers.None));Check.Equal(RecorderKeyAction.Cancel,ShortcutRecorder.Route(27,ShortcutModifiers.None));Check.Equal(RecorderKeyAction.Record,ShortcutRecorder.Route(32,ShortcutModifiers.Control|ShortcutModifiers.Alt));})
         ,("unapproved initial press cannot arm after moving apps",()=>{var h=new HoldState();Check.False(h.Press(false));Check.False(h.Press(true));h.Release();Check.True(h.Press(true));})
     };
 }

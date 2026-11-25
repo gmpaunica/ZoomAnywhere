@@ -12,16 +12,16 @@ internal static class RegionDiagnostics
     internal static string Probe(string report)
     {
         using var resolution=new TimerResolution();
-        using var source=new AnimatedSource();source.Show();
-        NativeMethods.SetWindowPos(source.Handle,-1,0,0,1920,1080,0x50);Application.DoEvents();
+        using var source=new AnimatedSourceHost();
         var geometry=WindowGeometry.Read(source.Handle);
         using var gpu=new GpuDevice();
         using var capture=new WindowCapture(gpu,source.Handle);
         using var renderer=new RegionRenderer(gpu);
+        using var composed=new CaptureLease();
         var startX=geometry.ClientInFrame.X+100;var startY=geometry.ClientInFrame.Y+70;
         var shape=RegionShape.Freehand([new(startX,startY),new(startX+400,startY),new(startX+400,startY+80),new(startX+80,startY+80),new(startX+80,startY+280),new(startX,startY+280)]);
-        var crop=RegionCrop.Zoom(shape.Bounds,shape.Bounds,2,new(startX+200,startY+140));
-        var watch=Stopwatch.StartNew();byte[]? first=null,last=null;var frames=0;var width=0;long eventsTicks=0,renderTicks=0,readTicks=0;
+        var crop=RegionCrop.Zoom(shape.Bounds,shape.Bounds,2,new(startX+360,startY+20));
+        var watch=Stopwatch.StartNew();byte[]? first=null,last=null;var frames=0;var width=0;long eventsTicks=0,renderTicks=0,readTicks=0;Task<nint>? hitProbe=null;var sourceHandle=source.Handle;
         void RenderLatest()
         {
             var step=Stopwatch.GetTimestamp();
@@ -34,6 +34,11 @@ internal static class RegionDiagnostics
                 if(watch.ElapsedMilliseconds>3200 && last is null) last=gpu.ReadPixels(texture);
                 readTicks+=Stopwatch.GetTimestamp()-step;step=Stopwatch.GetTimestamp();
                 renderer.Draw(texture,shape,crop,geometry.Origin,false);renderTicks+=Stopwatch.GetTimestamp()-step;frames++;
+                composed.Value??=new WindowCapture(gpu,renderer.Handle);
+                if(frames==1)
+                {
+                    hitProbe=Task.Factory.StartNew(()=>ProcessIdentity.Root(NativeMethods.WindowFromPoint(new(){X=(int)(geometry.Frame.X+startX+30),Y=(int)(geometry.Frame.Y+startY+30)})),CancellationToken.None,TaskCreationOptions.LongRunning,TaskScheduler.Default);
+                }
             }
         }
         using var signal=new FrameSignal(()=> {var step=Stopwatch.GetTimestamp();RenderLatest();eventsTicks+=Stopwatch.GetTimestamp()-step;});
@@ -45,6 +50,18 @@ internal static class RegionDiagnostics
         var output=renderer.ReadOutput();
         var outside=((260*400)+360)*4+3;var inside=(30*400+30)*4+3;
         if(output[outside]!=0 || output[inside]<250) throw new InvalidOperationException($"GPU shape mask failed: exterior alpha={output[outside]}, interior={output[inside]}.");
+        var sampledNotch=(240*400+30)*4+3;
+        if(output[sampledNotch]!=0)throw new InvalidOperationException("The freehand renderer revealed source pixels from the excluded notch.");
+        using(var composedFrame=composed.Value?.TakeFrame())
+        {
+            if(composedFrame is null)throw new InvalidOperationException("Compositor output did not provide a verification frame.");
+            using var texture=GpuDevice.Texture(composedFrame.Surface);var visible=gpu.ReadPixels(texture);
+            var pixel=(30*(int)texture.Description.Width+30)*4;
+            if(visible.Length<pixel+4 || Math.Abs(visible[pixel]-output[inside-3])>12 || Math.Abs(visible[pixel+1]-output[inside-2])>12 || Math.Abs(visible[pixel+2]-output[inside-1])>12)
+                throw new InvalidOperationException("The composed layered overlay does not match its GPU output.");
+        }
+        var actualHit=hitProbe?.GetAwaiter().GetResult()??0;
+        if(actualHit!=sourceHandle)throw new InvalidOperationException($"Cross-thread hit mismatch: hit={actualHit} pid={ProcessIdentity.ProcessId(actualHit)}, source={sourceHandle}, overlay={renderer.Handle}, overlayEnabled={NativeMethods.IsWindowEnabled(renderer.Handle)}, frame={geometry.Frame}.");
         var sample=((int)(startY+20)*width+(int)(startX+20))*4;
         if(!first.AsSpan(sample,4).SequenceEqual(last.AsSpan(sample,4))) throw new InvalidOperationException("Captured source changed under overlay: possible feedback.");
         var fps=frames/watch.Elapsed.TotalSeconds;
@@ -69,7 +86,7 @@ internal static class RegionDiagnostics
         internal int Painted {get;private set;}
         internal AnimatedSource()
         {
-            Text="ZoomAnywhere rendering check";ClientSize=new(1920,1080);FormBorderStyle=FormBorderStyle.None;StartPosition=FormStartPosition.Manual;DoubleBuffered=true;ShowInTaskbar=false;
+            Text="ZoomAnywhere rendering check";ClientSize=new(1920,1080);FormBorderStyle=FormBorderStyle.None;StartPosition=FormStartPosition.Manual;DoubleBuffered=true;ShowInTaskbar=false;TopMost=true;
             timer.Tick+=(_,_)=>{frame++;Invalidate();};timer.Start();
         }
         protected override bool ShowWithoutActivation=>true;
@@ -82,6 +99,30 @@ internal static class RegionDiagnostics
         }
         protected override void Dispose(bool disposing){if(disposing)timer.Dispose();base.Dispose(disposing);}
     }
+    private sealed class AnimatedSourceHost : IDisposable
+    {
+        private readonly Thread thread;
+        private readonly ManualResetEventSlim ready=new();
+        private AnimatedSource? form;
+        private Exception? failure;
+        internal nint Handle {get;private set;}
+        internal int Painted=>form?.Painted??0;
+        internal AnimatedSourceHost()
+        {
+            thread=new(()=>
+            {
+                try
+                {
+                    using var window=new AnimatedSource();form=window;window.Show();Handle=window.Handle;
+                    NativeMethods.SetWindowPos(Handle,-1,0,0,1920,1080,0x50);ready.Set();Application.Run(window);
+                }
+                catch(Exception ex){failure=ex;ready.Set();}
+            }){IsBackground=true,Name="ZoomAnywhere animated fixture"};thread.SetApartmentState(ApartmentState.STA);thread.Start();
+            if(!ready.Wait(5000))throw new TimeoutException("Animated fixture did not start.");
+            if(failure is not null)throw new InvalidOperationException("Animated fixture failed.",failure);
+        }
+        public void Dispose(){if(Handle!=0)NativeMethods.PostMessage(Handle,0x10,0,0);thread.Join(3000);ready.Dispose();}
+    }
     private sealed class FrameSignal : NativeWindow,IDisposable
     {
         private readonly Action render;
@@ -90,6 +131,8 @@ internal static class RegionDiagnostics
         protected override void WndProc(ref Message m){if(m.Msg==0x8005)render();base.WndProc(ref m);}
         public void Dispose()=>DestroyHandle();
     }
+    private sealed class CaptureLease : IDisposable
+    {internal WindowCapture? Value;public void Dispose()=>Value?.Dispose();}
     private sealed class TimerResolution : IDisposable
     {
         internal TimerResolution()=>timeBeginPeriod(1);

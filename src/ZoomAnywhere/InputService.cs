@@ -30,6 +30,7 @@ internal sealed class InputService : IDisposable
     private nint mouseHook,keyHook,foregroundHook,destroyHook;
     private bool paused,hotkey,recording,disposed,displayNeutral=true;
     private int hotkeyId=1;
+    private long regionRequest;
     private string? pauseReason;
     private Exception? startupError;
     private ServiceStatus status=new(true,false,1,"Starting…",false);
@@ -89,6 +90,7 @@ internal sealed class InputService : IDisposable
         try
         {
             var raw=Marshal.PtrToStructure<NativeMethods.KeyData>(data);var key=(int)raw.Key;var down=(int)message is 0x100 or 0x104;
+            ReconcileRegionHold();
             if(down)pressed.Add(key);else pressed.Remove(key);
             if(!down && hold.Active && (key==settings.Activation.Key || (Modifiers(key,false)&settings.Activation.Modifiers)!=settings.Activation.Modifiers))Cancel();
             if(!down && key==settings.Activation.Key)hold.Release();
@@ -107,7 +109,7 @@ internal sealed class InputService : IDisposable
                 {
                     var allowed=Eligible()&&!AnyButton()&&(settings.Mode==ZoomMode.Screen||regions?.Status.Available==true)&&Probe(settings.Activation) is null;
                     if(hold.Press(allowed))
-                    {gate.ConsumeKeyDown(key);if(settings.Mode==ZoomMode.AutoRegion)regions!.Begin(ProcessIdentity.Root(NativeMethods.GetForegroundWindow()));Publish();return 1;}
+                    {gate.ConsumeKeyDown(key);if(settings.Mode==ZoomMode.AutoRegion)regionRequest=regions!.Begin(ProcessIdentity.Root(NativeMethods.GetForegroundWindow()));Publish();return 1;}
                 }
                 if(hold.Active && key==9 && settings.Mode==ZoomMode.AutoRegion && regions?.Status.Locked!=true)
                 {gate.ConsumeKeyDown(key);regions!.Cycle(modifiers.HasFlag(ShortcutModifiers.Shift));return 1;}
@@ -125,6 +127,7 @@ internal sealed class InputService : IDisposable
         try
         {
             var mouse=Marshal.PtrToStructure<NativeMethods.MouseData>(data);var msg=(int)message;var p=new PointD(mouse.Point.X,mouse.Point.Y);
+            ReconcileRegionHold();
             var drawing=regions?.Status.Drawing==true;
             if(msg==0x200 && drawing){regions!.DrawMove(p);return NativeMethods.CallNextHookEx(mouseHook,code,message,data);}
             if(msg is 0x20A or 0x20E)
@@ -162,6 +165,7 @@ internal sealed class InputService : IDisposable
         try
         {
             if(!recovery.IsAlive){Fail("Recovery helper stopped. Restart ZoomAnywhere.");return;}
+            ReconcileRegionHold();
             displayNeutral=session.IsZoomed||native.Read().IsIdentity;
             if(hold.Active && (!Held()||!Eligible()))Cancel();
             if(session.IsZoomed)
@@ -176,6 +180,8 @@ internal sealed class InputService : IDisposable
         catch(Exception ex){Fail(ex.Message);}
     }
     private void CheckError(){if(session?.Error is {} error){paused=true;pauseReason=error;Cancel();}}
+    private void ReconcileRegionHold()
+    {if(settings.Mode==ZoomMode.AutoRegion && regions?.Status is {} state)hold.ObserveSession(regionRequest,state.RequestId,state.Active);}
     private void Fail(string error){paused=true;pauseReason=error;Cancel();Publish();}
     private void Publish()
     {

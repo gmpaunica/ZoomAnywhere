@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using ZoomAnywhere.Core;
+using ZoomAnywhere.Core.Regions;
 using ZoomAnywhere.Native;
 
 namespace ZoomAnywhere.Regions;
@@ -11,37 +12,54 @@ internal static class RegionIntegrationProbe
     {
         if(!NativeMethods.GetPhysicalCursorPos(out var cursor))throw new InvalidOperationException("Cursor unavailable.");
         var screen=Screen.FromPoint(new(cursor.X,cursor.Y));
-        using var source=new Form {Text="ZoomAnywhere region integration check",FormBorderStyle=FormBorderStyle.None,StartPosition=FormStartPosition.Manual,Bounds=screen.Bounds,TopMost=true,ShowInTaskbar=false};
-        var pointer=new PointD(cursor.X,cursor.Y);
-        source.Paint+=(_,e)=>
+        var pointer=new PointD(screen.Bounds.Left+screen.Bounds.Width/2d,screen.Bounds.Top+screen.Bounds.Height/2d);
+        using var source=new OwnedWindowHost(()=>
         {
+            var form=new ProbeSource {Text="ZoomAnywhere region integration check",FormBorderStyle=FormBorderStyle.None,StartPosition=FormStartPosition.Manual,Bounds=screen.Bounds,TopMost=true,ShowInTaskbar=false};
+            form.Paint+=(_,e)=>
+            {
             e.Graphics.Clear(Color.FromArgb(242,242,245));
-            var local=source.PointToClient(new(cursor.X,cursor.Y));
+            var local=form.PointToClient(new((int)pointer.X,(int)pointer.Y));
             e.Graphics.FillRectangle(Brushes.DarkSlateBlue,Math.Max(0,local.X-160),Math.Max(0,local.Y-110),320,220);
-        };
-        source.Show();source.Activate();
-        var focusWait=Stopwatch.StartNew();
-        while(focusWait.ElapsedMilliseconds<500){Application.DoEvents();Thread.Sleep(10);}
-        if(ProcessIdentity.Root(NativeMethods.GetForegroundWindow())!=source.Handle)throw new InvalidOperationException("The diagnostic could not focus its own source window.");
+            };return form;
+        });
         var path=ProcessIdentity.FromProcess((uint)Environment.ProcessId)??throw new InvalidOperationException("Source identity unavailable.");
-        using var engine=new RegionEngine(new(){ApprovedApps=[path]});
+        var settings=new AppSettings(){ApprovedApps=[path]};
+        using var child=new ForeignWindowFixture(source.Handle);
+        Application.DoEvents();
+        var sourceHandle=source.Handle;
+        NativeMethods.SetWindowPos(sourceHandle,-1,0,0,0,0,0x53);
+        var guard=new WindowGuard(sourceHandle,settings,()=>sourceHandle);var client=guard.Geometry.ClientInFrame;
+        var shape=RegionShape.Freehand([new(client.X+60,client.Y+60),new(client.X+460,client.Y+60),new(client.X+460,client.Y+140),new(client.X+140,client.Y+140),new(client.X+140,client.Y+340),new(client.X+60,client.Y+340)]);
+        child.Show(250,170);Application.DoEvents();
+        NativeMethods.SetWindowPos(sourceHandle,-1,0,0,0,0,0x53);
+        var fresh=guard.Refresh();var changed=guard.ChildCoverageChanged;var allowed=guard.Allows(shape);
+        if(!fresh || !changed || !allowed)throw new InvalidOperationException($"Foreign child notch fixture: fresh={fresh}, changed={changed}, allowed={allowed}, reason={guard.LastDenial}, childRoot={ProcessIdentity.Root(child.Handle)}, source={sourceHandle}.");
+        var crop=RegionCrop.Zoom(shape.Bounds,shape.Bounds,2,new(client.X+420,client.Y+80));
+        if(InspectionSafety.Allows(shape,crop,client,false,guard.Allows))throw new InvalidOperationException("A distinguishable unapproved child could be sampled from the freehand notch.");
+        child.Show(70,180);Application.DoEvents();
+        if(!guard.Refresh() || !guard.ChildCoverageChanged || guard.Allows(shape))throw new InvalidOperationException("Moving a foreign child into the outline was not rejected.");
+        child.Hide();Application.DoEvents();
+        using var engine=new RegionEngine(settings,()=>sourceHandle,()=>pointer);
         using var timer=new System.Windows.Forms.Timer {Interval=40};
-        var watch=Stopwatch.StartNew();var stage=0;Exception? failure=null;
+        var watch=Stopwatch.StartNew();var stage=0;long zoomAt=0;Exception? failure=null;
         engine.Begin(source.Handle);
         timer.Tick+=(_,_)=>
         {
             try
             {
                 var state=engine.Status;
-                if(watch.ElapsedMilliseconds>14000)throw new TimeoutException($"Region integration stage {stage}: {state}");
+                if(watch.ElapsedMilliseconds>20000)throw new TimeoutException($"Region integration stage {stage}: {state}");
+                if(stage==1 && !state.Active)throw new InvalidOperationException("Static capture ended before the hold completed: "+state.Message);
                 switch(stage)
                 {
                     case 0 when state.Active && state.Message.StartsWith("Region ·",StringComparison.Ordinal):
-                        engine.Wheel(240,pointer);stage++;break;
-                    case 1 when state.Locked && state.Scale>1.4:
-                        engine.Stop();stage++;break;
+                        engine.Wheel(240,pointer);zoomAt=watch.ElapsedMilliseconds;stage++;break;
+                    case 1 when state.Locked && state.Scale>1.4 && watch.ElapsedMilliseconds-zoomAt>2600:
+                        child.Show((int)pointer.X-screen.Bounds.X+60,(int)pointer.Y-screen.Bounds.Y+30);stage++;break;
                     case 2 when !state.Active:
-                        engine.Begin(source.Handle,true);stage++;break;
+                        if(!state.Message.Contains("coverage",StringComparison.OrdinalIgnoreCase)&&!state.Message.Contains("another app",StringComparison.OrdinalIgnoreCase))throw new InvalidOperationException("Unexpected moving-child cancellation: "+state.Message);
+                        child.Hide();engine.Begin(source.Handle,true);stage++;break;
                     case 3 when state.Drawing:
                         var g=WindowGeometry.Read(source.Handle);var b=g.Client;
                         engine.DrawMode(true);engine.DrawButton(true,new(b.X,b.Y));
@@ -52,7 +70,7 @@ internal static class RegionIntegrationProbe
                     case 5 when state.Active && state.Message.StartsWith("Custom region ·",StringComparison.Ordinal):
                         engine.Wheel(120,pointer);stage++;break;
                     case 6 when state.Locked:
-                        source.Width-=20;stage++;break;
+                        var resized=WindowGeometry.Read(source.Handle).Frame;NativeMethods.SetWindowPos(source.Handle,0,0,0,(int)resized.Width-20,(int)resized.Height,0x16);stage++;break;
                     case 7 when !state.Active:
                         if(!state.Message.Contains("resized",StringComparison.OrdinalIgnoreCase)&&!state.Message.Contains("dimensions",StringComparison.OrdinalIgnoreCase))throw new InvalidOperationException("Unexpected resize cancellation: "+state.Message);
                         timer.Stop();Application.ExitThread();break;
@@ -62,6 +80,7 @@ internal static class RegionIntegrationProbe
         };
         timer.Start();Application.Run();
         if(failure is not null)throw failure;
-        return "PASS live automatic boundary detection, first-wheel lock, stop, freehand drawing, per-window shape reuse, custom-region zoom and resize cancellation on an app-owned fixture; no synthetic input.";
+        return "PASS live automatic detection/lock, static-source hold >2.6s, foreign-child notch sampling exclusion, moved/new child cancellation, freehand drawing, shape reuse, zoom and resize cancellation on owned fixtures; no synthetic input.";
     }
+    private sealed class ProbeSource : Form {protected override bool ShowWithoutActivation=>true;}
 }

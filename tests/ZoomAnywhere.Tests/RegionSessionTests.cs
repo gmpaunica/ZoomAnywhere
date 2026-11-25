@@ -23,6 +23,13 @@ internal static class RegionSessionTests
         ("shape cache does not reuse a recycled process",()=> {var c=new ShapeCache();c.Store(new(1,2,3),Small.Shape,800,600);Check.False(c.TryGet(new(1,2,4),800,600,out _));}),
         ("closed window clears its remembered shape",()=> {var c=new ShapeCache();c.Store(new(1,2,3),Small.Shape,800,600);c.RemoveWindow(1);Check.False(c.TryGet(new(1,2,3),800,600,out _));}),
         ("concave shape can exclude foreign child rectangle",()=> {var s=RegionShape.Freehand([new(0,0),new(100,0),new(100,30),new(30,30),new(30,100),new(0,100)]);Check.False(s.Intersects(new(50,50,20,20)));Check.True(s.Intersects(new(10,50,20,20)));}),
+        ("zoom sampling cannot expose a blocked child in a freehand notch",()=>
+        {var s=RegionShape.Freehand([new(0,0),new(100,0),new(100,20),new(20,20),new(20,100),new(0,100)]);var crop=RegionCrop.Zoom(s.Bounds,s.Bounds,2,new(90,10));Check.False(InspectionSafety.Allows(s,crop,new(0,0,100,100),false,area=>!area.Intersects(new(45,45,10,10))));}),
+        ("source filtering footprint also excludes neighboring blocked pixels",()=>
+        {var s=RegionShape.Rectangle(new(0,0,100,100));Check.False(InspectionSafety.Allows(s,new(25,25,50,50),s.Bounds,false,area=>!area.Intersects(new(75.2,30,.5,5)) || area.Bounds==s.Bounds));}),
+        ("static capture remains usable after initial frame",()=>Check.False(InspectionSafety.CaptureExpired(true,TimeSpan.FromSeconds(3)))),
+        ("initial capture still has a bounded deadline",()=>Check.True(InspectionSafety.CaptureExpired(false,TimeSpan.FromSeconds(3)))),
+        ("pooled texture cannot hide changed frame content size",()=>Check.False(InspectionSafety.FrameMatches(new(0,0,100,100),80,90,100,100))),
         ("detector recognizes nested light panels",()=>DetectFixture(false)),
         ("detector recognizes nested dark panels",()=>DetectFixture(true)),
         ("detector recognizes rounded panel among text and line noise",()=>

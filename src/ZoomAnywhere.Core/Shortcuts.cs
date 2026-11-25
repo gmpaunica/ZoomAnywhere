@@ -32,12 +32,14 @@ public sealed class SettingsTransaction
 {
     private readonly Action<AppSettings> persist,runtime;
     private readonly Action<bool> startup;
+    private readonly Func<Action>? startupRollback;
     public AppSettings Current {get;private set;}
-    public SettingsTransaction(AppSettings initial,Action<AppSettings> persist,Action<bool> startup,Action<AppSettings> runtime)
-    {Current=initial;this.persist=persist;this.startup=startup;this.runtime=runtime;}
+    public SettingsTransaction(AppSettings initial,Action<AppSettings> persist,Action<bool> startup,Action<AppSettings> runtime,Func<Action>? startupRollback=null)
+    {Current=initial;this.persist=persist;this.startup=startup;this.runtime=runtime;this.startupRollback=startupRollback;}
     public void Apply(AppSettings settings)
     {
         settings.Validate();var old=Current;
+        var restore=settings.StartAtLogin!=old.StartAtLogin?startupRollback?.Invoke():null;
         try
         {
             runtime(settings);
@@ -48,7 +50,7 @@ public sealed class SettingsTransaction
         {
             var rollback=new List<Exception>();
             try{runtime(old);}catch(Exception e){rollback.Add(e);}
-            if(settings.StartAtLogin!=old.StartAtLogin)try{startup(old.StartAtLogin);}catch(Exception e){rollback.Add(e);}
+            if(settings.StartAtLogin!=old.StartAtLogin)try{if(restore is not null)restore();else startup(old.StartAtLogin);}catch(Exception e){rollback.Add(e);}
             if(rollback.Count>0)throw new AggregateException("Settings were not saved and rollback needs attention. Restart ZoomAnywhere.",new[]{original}.Concat(rollback));
             throw;
         }
