@@ -42,3 +42,5 @@ The final ZIP contains application revision `0.2.0+3a19c31f5b4c5657e451ce5cc7af7
 `Run ZoomAnywhere.cmd` launched the final published executable. Its visible ZoomAnywhere settings window responds. The user's real v1 settings migrated to v2 with the original backup retained; the single approved app and empty exclusion list were preserved.
 
 Source changes are committed on the feature branch. No remote publication or branch merge was performed.
+
+Automatic approval review rejected recursive deletion of the generated test extraction folders and the temporary skill workspace with 'blocked by policy'. Those ignored scratch folders remain. Source, portable output and ZIP are complete; the final app stays running.
