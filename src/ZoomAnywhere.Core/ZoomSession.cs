@@ -45,6 +45,17 @@ public sealed class ZoomSession : IDisposable
         if (IsZoomed) Set(ZoomTransform.Identity);
     }
 
+    public bool TryResume()
+    {
+        Reset();
+        try
+        {
+            if (!magnifier.Read().IsIdentity) { Error="Another magnifier is active. Close it before resuming."; return false; }
+            Current=ZoomTransform.Identity; Error=null; OwnershipChanged?.Invoke(null); return true;
+        }
+        catch(Exception ex) { Error=ex.Message; return false; }
+    }
+
     private bool Set(ZoomTransform target)
     {
         try

@@ -2,7 +2,7 @@ using System.Runtime.InteropServices;
 
 namespace ZoomAnywhere.Native;
 
-internal static class NativeMethods
+internal static partial class NativeMethods
 {
     [StructLayout(LayoutKind.Sequential)]
     internal struct Point { public int X; public int Y; }

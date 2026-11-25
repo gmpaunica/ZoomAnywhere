@@ -1,4 +1,6 @@
 using ZoomAnywhere.Native;
+using ZoomAnywhere.Recovery;
+using ZoomAnywhere.UI;
 
 namespace ZoomAnywhere;
 
@@ -8,11 +10,47 @@ internal static class Program
     private static int Main(string[] args)
     {
         ApplicationConfiguration.Initialize();
-        if (args is ["--native-probe", var report])
+        if(args is ["--watchdog",var id,var started,var map] && int.TryParse(id,out var parent) && long.TryParse(started,out var ticks))
+            return RecoveryGuard.Watch(parent,ticks,map);
+        if(args is ["--recovery-child",var signal]) return IntegrationDiagnostics.RecoveryChild(signal);
+        if(args is ["--make-icon",var iconPath]) { using var icon=AppArtwork.CreateIcon(); using var file=File.Create(iconPath); icon.Save(file); return 0; }
+        if(args is [var command,var report] && command.StartsWith("--",StringComparison.Ordinal))
         {
-            try { File.WriteAllText(report, NativeDiagnostics.Probe()); return 0; }
+            try
+            {
+                var result=command switch
+                {
+                    "--native-probe" => NativeDiagnostics.Probe(),
+                    "--smoke-test" => IntegrationDiagnostics.HostSmoke(),
+                    "--recovery-probe" => IntegrationDiagnostics.RecoverySmoke(),
+                    "--render-settings" => IntegrationDiagnostics.RenderSettings(report+".png"),
+                    _ => throw new ArgumentException("Unknown diagnostic command.")
+                };
+                File.WriteAllText(report,result); return 0;
+            }
             catch (Exception ex) { File.WriteAllText(report, ex.ToString()); return 1; }
         }
-        return 0;
+        using var instance=new SingleInstance();
+        if(!instance.IsPrimary) { instance.Signal(); return 0; }
+        TrayContext? context=null;
+        try
+        {
+            using(context=new TrayContext(instance,args.Contains("--background")))
+            {
+                Application.ThreadException+=(_,error) =>
+                {
+                    context.EmergencyReset();
+                    MessageBox.Show("ZoomAnywhere stopped after an unexpected error. Restart the app to continue.\n\n"+error.Exception.Message,"ZoomAnywhere",MessageBoxButtons.OK,MessageBoxIcon.Error);
+                    context.ExitThread();
+                };
+                Application.Run(context);
+            }
+            return 0;
+        }
+        catch(Exception ex)
+        {
+            MessageBox.Show("ZoomAnywhere could not start.\n\n"+ex.Message,"ZoomAnywhere",MessageBoxButtons.OK,MessageBoxIcon.Error);
+            return 1;
+        }
     }
 }

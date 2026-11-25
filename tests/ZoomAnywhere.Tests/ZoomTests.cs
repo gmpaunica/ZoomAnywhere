@@ -19,6 +19,8 @@ internal static class ZoomTests
         ("another magnifier is never overwritten at startup", () => { var m=new FakeMagnifier {Value=new(3,100,100)}; using var s=new ZoomSession(m,Bounds); Check.False(s.Wheel(120,new(600,400))); Check.Equal(0,m.Writes.Count); }),
         ("external transform takeover relinquishes ownership", () => { using var s=New(out var m); s.Wheel(120,new(600,400)); m.Value=new(3,50,70); s.Reset(); Check.Equal(new ZoomTransform(3,50,70),m.Value); Check.False(s.IsZoomed); }),
         ("native failure reports error without claiming zoom", () => { using var s=New(out var m); m.FailApply=true; Check.False(s.Wheel(120,new(600,400))); Check.False(s.IsZoomed); Check.True(s.Error is not null); }),
+        ("resume recovers after a transient native failure", () => { using var s=New(out var m); m.FailApply=true; s.Wheel(120,new(600,400)); m.FailApply=false; Check.True(s.TryResume()); Check.Equal<string?>(null,s.Error); Check.True(s.Wheel(120,new(600,400))); }),
+        ("resume refuses an unrelated magnifier", () => { using var s=New(out var m); m.Value=new(3,100,200); Check.False(s.TryResume()); Check.Equal(0,m.Writes.Count); }),
         ("pan keeps cursor inside edge margin", () => { var t=ZoomMath.Pan(new(2,300,200),new(1250,400),Bounds,Bounds); Check.Equal(314,t.X); }),
         ("pan clamps at desktop boundary", () => { var t=ZoomMath.Pan(new(2,960,540),new(1919,1079),Bounds,Bounds); Check.Equal(new ZoomTransform(2,960,540),t); }),
         ("source destination mapping roundtrips negative coordinates", () => { var t=new ZoomTransform(2,-600,-100); var d=ZoomMath.ToDestination(t,new(-400,50)); Check.Equal(new PointD(400,300),d); Check.Equal(new PointD(-400,50),ZoomMath.ToSource(t,d)); })

@@ -1,0 +1,99 @@
+using Microsoft.Win32;
+using ZoomAnywhere.Core;
+using ZoomAnywhere.Recovery;
+using ZoomAnywhere.Storage;
+using ZoomAnywhere.UI;
+
+namespace ZoomAnywhere;
+
+internal sealed class TrayContext : ApplicationContext
+{
+    private readonly SingleInstance instance;
+    private readonly SettingsStore store;
+    private readonly RecoveryGuard recovery;
+    private readonly InputService input;
+    private readonly Icon icon;
+    private readonly NotifyIcon tray;
+    private readonly ToolStripMenuItem pauseItem,statusItem;
+    private readonly System.Windows.Forms.Timer timer;
+    private AppSettings settings;
+    private readonly string? loadError;
+    private SettingsForm? form;
+    private bool disposed;
+
+    internal TrayContext(SingleInstance instance,bool background)
+    {
+        this.instance=instance;
+        store=new(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"ZoomAnywhere","settings.json"));
+        var loaded=store.Load(); settings=loaded.Settings; loadError=loaded.Error;
+        recovery=new();
+        try { input=new(settings,loaded.Error is not null,recovery); }
+        catch { recovery.Dispose(); throw; }
+        icon=AppArtwork.CreateIcon();
+        var menu=new ContextMenuStrip();
+        statusItem=new("ZoomAnywhere") { Enabled=false };
+        menu.Items.Add(statusItem); menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add("Reset zoom",null,(_,_) => input.Reset());
+        pauseItem=new("Pause",null,(_,_) => input.TogglePause()); menu.Items.Add(pauseItem);
+        menu.Items.Add("Settings…",null,(_,_) => ShowSettings()); menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add("Quit",null,(_,_) => ExitThread());
+        tray=new NotifyIcon { Icon=icon,Text="ZoomAnywhere",ContextMenuStrip=menu,Visible=true };
+        tray.DoubleClick+=(_,_) => ShowSettings();
+        timer=new() { Interval=200 };
+        timer.Tick+=(_,_) =>
+        {
+            var state=input.Status;
+            statusItem.Text=state.Message;
+            pauseItem.Text=state.Paused?"Resume":"Pause";
+            var text="ZoomAnywhere — "+state.Message;
+            tray.Text=text[..Math.Min(text.Length,120)];
+            if(instance.ShowSignal.WaitOne(0)) ShowSettings();
+        };
+        timer.Start();
+        SystemEvents.SessionSwitch+=OnSession;
+        SystemEvents.PowerModeChanged+=OnPower;
+        SystemEvents.DisplaySettingsChanged+=OnDisplay;
+        if(loaded.FirstRun || !background) ShowSettings();
+    }
+
+    private void ShowSettings()
+    {
+        input.Reset();
+        if(form is null || form.IsDisposed)
+        {
+            form=new(settings,() => input.Status,Save,input.TogglePause,loadError);
+            form.FormClosed+=(_,_) => form=null;
+            form.Show();
+        }
+        else { if(form.WindowState==FormWindowState.Minimized) form.WindowState=FormWindowState.Normal; form.Show(); form.Activate(); }
+    }
+
+    private void Save(AppSettings value)
+    {
+        value.Validate();
+        // Apply startup registration only after an explicit settings change.
+        if(value.StartAtLogin!=settings.StartAtLogin) StartupRegistration.Set(value.StartAtLogin);
+        store.Save(value); input.UpdateSettings(value); settings=value;
+    }
+
+    private void OnSession(object sender,SessionSwitchEventArgs args) => input.ResetForSystemChange();
+    private void OnPower(object sender,PowerModeChangedEventArgs args) => input.ResetForSystemChange();
+    private void OnDisplay(object? sender,EventArgs args) => input.ResetForSystemChange(true);
+    internal void EmergencyReset() => input.Reset();
+
+    protected override void ExitThreadCore()
+    { input.Reset(); base.ExitThreadCore(); }
+
+    protected override void Dispose(bool disposing)
+    {
+        if(disposing && !disposed)
+        {
+            disposed=true; timer.Stop(); timer.Dispose();
+            SystemEvents.SessionSwitch-=OnSession; SystemEvents.PowerModeChanged-=OnPower; SystemEvents.DisplaySettingsChanged-=OnDisplay;
+            form?.Close(); form?.Dispose();
+            input.Dispose(); recovery.Dispose();
+            tray.Visible=false; tray.ContextMenuStrip?.Dispose(); tray.Dispose(); icon.Dispose();
+        }
+        base.Dispose(disposing);
+    }
+}

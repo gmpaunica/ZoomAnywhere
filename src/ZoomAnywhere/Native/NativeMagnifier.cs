@@ -32,6 +32,9 @@ public sealed class NativeMagnifier : IMagnifier
     {
         if (disposed) return;
         disposed = true;
-        NativeMethods.MagUninitialize();
+        // Uninitializing can clear a global transform. Never do so while an unrelated
+        // magnifier (or an owned transform awaiting recovery) is still active.
+        if (NativeMethods.MagGetFullscreenTransform(out var scale,out var x,out var y) &&
+            new ZoomTransform(scale,x,y).IsIdentity) NativeMethods.MagUninitialize();
     }
 }

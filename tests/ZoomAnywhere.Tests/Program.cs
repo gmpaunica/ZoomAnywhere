@@ -5,7 +5,7 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
-        var tests = PolicyTests.All.Concat(ZoomTests.All).Concat(InputTests.All).ToArray();
+        var tests = PolicyTests.All.Concat(ZoomTests.All).Concat(InputTests.All).Concat(SettingsTests.All).ToArray();
         var failed = 0;
         foreach (var (name, test) in tests)
         {
@@ -25,4 +25,6 @@ internal static class Check
     { if (!EqualityComparer<T>.Default.Equals(expected, actual)) throw new Exception($"Expected {expected}, got {actual}."); }
     internal static void Near(double expected, double actual, double tolerance = 0.001)
     { if (Math.Abs(expected - actual) > tolerance) throw new Exception($"Expected approximately {expected}, got {actual}."); }
+    internal static void Throws<T>(Action action) where T : Exception
+    { try { action(); } catch (T) { return; } throw new Exception($"Expected {typeof(T).Name}."); }
 }
