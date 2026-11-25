@@ -11,10 +11,12 @@ internal sealed class WindowCapture : IDisposable
     private readonly GraphicsCaptureSession session;
     private readonly GraphicsCaptureItem item;
     private Direct3D11CaptureFrame? pending;
+    private readonly object frameGate=new();
     private bool disposed;
     internal int Width=>item.Size.Width;
     internal int Height=>item.Size.Height;
-    internal bool Closed {get;private set;}
+    private volatile bool closed;
+    internal bool Closed=>closed;
     internal long Received {get;private set;}
     internal event Action? FrameAvailable;
 
@@ -29,23 +31,27 @@ internal sealed class WindowCapture : IDisposable
         session.IsCursorCaptureEnabled=false;
         session.StartCapture();
     }
-    private void OnClosed(GraphicsCaptureItem sender,object args)=>Closed=true;
+    private void OnClosed(GraphicsCaptureItem sender,object args)=>closed=true;
     private void OnFrame(Direct3D11CaptureFramePool sender,object args)
     {
         try
         {
             var frame=sender.TryGetNextFrame();
             if(frame is null) return;
-            if(disposed) {frame.Dispose();return;}
-            Interlocked.Exchange(ref pending,frame)?.Dispose();Received++;FrameAvailable?.Invoke();
+            lock(frameGate)
+            {
+                if(disposed){frame.Dispose();return;}
+                Interlocked.Exchange(ref pending,frame)?.Dispose();Received++;
+            }
+            FrameAvailable?.Invoke();
         }
-        catch {Closed=true;}
+        catch {closed=true;}
     }
     internal Direct3D11CaptureFrame? TakeFrame()=>Interlocked.Exchange(ref pending,null);
     public void Dispose()
     {
-        disposed=true;session.Dispose();pool.FrameArrived-=OnFrame;pool.Dispose();
-        Interlocked.Exchange(ref pending,null)?.Dispose();item.Closed-=OnClosed;
+        lock(frameGate){if(disposed)return;disposed=true;Interlocked.Exchange(ref pending,null)?.Dispose();}
+        pool.FrameArrived-=OnFrame;item.Closed-=OnClosed;session.Dispose();pool.Dispose();
     }
     private static unsafe GraphicsCaptureItem ForWindow(nint window)
     {

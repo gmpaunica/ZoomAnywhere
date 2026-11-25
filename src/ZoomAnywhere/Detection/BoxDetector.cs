@@ -27,7 +27,13 @@ public sealed class BoxDetector : IRegionDetector
             if(extent<.80)continue;
             var poly=Cv2.ApproxPolyDP(contour,.018*Cv2.ArcLength(contour,true),true);
             if(poly.Length<4 || poly.Length>12 || !Cv2.IsContourConvex(poly))continue;
-            var aligned=0;for(var i=0;i<poly.Length;i++){var a=poly[i];var b=poly[(i+1)%poly.Length];if(Math.Abs(a.X-b.X)<4 || Math.Abs(a.Y-b.Y)<4)aligned++;}
+            var aligned=0;
+            for(var i=0;i<poly.Length;i++)
+            {
+                var a=poly[i];var b=poly[(i+1)%poly.Length];var dx=Math.Abs(a.X-b.X);var dy=Math.Abs(a.Y-b.Y);
+                // Rounded corners can move approximated endpoints away from an exact axis.
+                if(dx<Math.Max(4,dy*.08) || dy<Math.Max(4,dx*.08))aligned++;
+            }
             if(aligned/(double)poly.Length<.45)continue;
             var bounds=new PixelRect(rect.X/scale,rect.Y/scale,rect.Width/scale,rect.Height/scale);
             var clipped=bounds.Intersection(frame.Client);

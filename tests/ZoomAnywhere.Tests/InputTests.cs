@@ -30,5 +30,9 @@ internal static class InputTests
         ("ordinary wheel exits active inspection", () => { var g=new InputGate(); Check.Equal(new InputDecision(true,true),g.Wheel(false,true,false,true)); }),
         ("horizontal wheel exits inspection", () => { var g=new InputGate(); Check.Equal(new InputDecision(true,true),g.Wheel(true,true,true,true)); }),
         ("ineligible target cancels active inspection", () => { var g=new InputGate(); Check.Equal(new InputDecision(true,true),g.Wheel(true,false,false,true)); })
+        ,("hold release restores inactive state",()=>{var h=new HoldState();Check.True(h.Press(true));h.Release();Check.False(h.Active);Check.False(h.Blocked);})
+        ,("cancel prevents rearming on key repeat",()=>{var h=new HoldState();h.Press(true);h.Cancel();Check.False(h.Press(true));h.Release();Check.True(h.Press(true));})
+        ,("focus cancellation while idle permits the next fresh press",()=>{var h=new HoldState();h.Cancel();Check.True(h.Press(true));})
+        ,("unapproved initial press cannot arm after moving apps",()=>{var h=new HoldState();Check.False(h.Press(false));Check.False(h.Press(true));h.Release();Check.True(h.Press(true));})
     };
 }

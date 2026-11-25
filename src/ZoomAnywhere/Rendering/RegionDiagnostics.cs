@@ -11,6 +11,7 @@ internal static class RegionDiagnostics
 {
     internal static string Probe(string report)
     {
+        using var resolution=new TimerResolution();
         using var source=new AnimatedSource();source.Show();
         NativeMethods.SetWindowPos(source.Handle,-1,0,0,1920,1080,0x50);Application.DoEvents();
         var geometry=WindowGeometry.Read(source.Handle);
@@ -50,7 +51,7 @@ internal static class RegionDiagnostics
         var metrics=$"{fps:0.0}fps; received={capture.Received}, painted={source.Painted}, events={eventsTicks*1000d/Stopwatch.Frequency:0}ms, rendering={renderTicks*1000d/Stopwatch.Frequency:0}ms, readback={readTicks*1000d/Stopwatch.Frequency:0}ms";
         if(fps<30) throw new InvalidOperationException("Live renderer is too slow: "+metrics);
         SavePixels(output,400,280,report+".png");renderer.Hide();
-        return $"PASS WGC live window capture, freehand GPU clipping (outside alpha=0), source feedback exclusion and cleanup; {frames} frames / {watch.Elapsed.TotalSeconds:0.00}s = {fps:0.0} fps; source {capture.Width}×{capture.Height}.";
+        return $"PASS WGC live window capture, freehand GPU clipping (outside alpha=0), source feedback exclusion and cleanup; {frames} frames / {watch.Elapsed.TotalSeconds:0.00}s = {fps:0.0} fps; source {width}×{first.Length/(width*4)}.";
     }
 
     internal static void SavePixels(byte[] bytes,int width,int height,string path)
@@ -64,7 +65,7 @@ internal static class RegionDiagnostics
 
     private sealed class AnimatedSource : Form
     {
-        private readonly System.Windows.Forms.Timer timer=new() {Interval=16};private int frame;
+        private readonly System.Windows.Forms.Timer timer=new() {Interval=8};private int frame;
         internal int Painted {get;private set;}
         internal AnimatedSource()
         {
@@ -88,5 +89,12 @@ internal static class RegionDiagnostics
         internal void Post(){if(Handle!=0)NativeMethods.PostMessage(Handle,0x8005,0,0);}
         protected override void WndProc(ref Message m){if(m.Msg==0x8005)render();base.WndProc(ref m);}
         public void Dispose()=>DestroyHandle();
+    }
+    private sealed class TimerResolution : IDisposable
+    {
+        internal TimerResolution()=>timeBeginPeriod(1);
+        public void Dispose()=>timeEndPeriod(1);
+        [DllImport("winmm.dll")]private static extern uint timeBeginPeriod(uint period);
+        [DllImport("winmm.dll")]private static extern uint timeEndPeriod(uint period);
     }
 }

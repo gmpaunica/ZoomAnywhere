@@ -20,8 +20,11 @@ public sealed class RegionSession
     {
         if(!Active || Locked)return;
         candidates=values.Where(c=>c.Shape.Contains(pointer)).OrderByDescending(c=>c.Manual).ThenBy(c=>c.ExplicitOnly).ThenByDescending(c=>Math.Floor(c.Confidence*10)).ThenBy(c=>c.Shape.Bounds.Width*c.Shape.Bounds.Height).ToArray();
-        var keep=cycled && Selected is not null?candidates.FirstOrDefault(c=>Same(c,Selected)):null;
-        Selected=keep??candidates.FirstOrDefault(c=>!c.ExplicitOnly);
+        var keep=Selected is not null && Selected.Shape.Contains(pointer)?candidates.FirstOrDefault(c=>Same(c,Selected)):null;
+        // Preserve the actual preview boundary through small detector edge jitter.
+        // Explicit cycling remains stable; a newly discovered manual shape takes priority.
+        if(keep is null || (!cycled && !keep.Manual && candidates.FirstOrDefault()?.Manual==true))
+            Selected=candidates.FirstOrDefault(c=>!c.ExplicitOnly);
         if(Selected is not null)Crop=Selected.Shape.Bounds;
     }
     public void Cycle(bool backwards)

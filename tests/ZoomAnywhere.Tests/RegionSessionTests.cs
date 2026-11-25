@@ -14,6 +14,7 @@ internal static class RegionSessionTests
     {
         ("preview chooses nested content and cycles outward",()=> {var s=new RegionSession();s.Begin();s.Update([Large,Small],new(150,150));Check.Equal(Small,s.Selected);s.Cycle(false);Check.Equal(Large,s.Selected);s.Cycle(true);Check.Equal(Small,s.Selected);}),
         ("window candidate requires explicit cycling",()=>{var s=new RegionSession();s.Begin();var window=Large with {ExplicitOnly=true};s.Update([window],new(150,150));Check.Equal<RegionCandidate?>(null,s.Selected);s.Cycle(false);Check.Equal(window,s.Selected);}),
+        ("small edge jitter preserves preview boundary",()=>{var s=new RegionSession();s.Begin();s.Update([Small,Large],new(150,150));var jitter=Small with{Shape=RegionShape.Rectangle(new(102,101,199,150)),Confidence=.89};s.Update([Large,jitter],new(150,150));Check.Equal(Small,s.Selected);s.Update([Large],new(500,300));Check.Equal(Large,s.Selected);}),
         ("first scroll locks a region against detection changes",()=>{var s=new RegionSession();s.Begin();s.Update([Small],new(150,150));Check.True(s.Wheel(120,new(150,150),8));s.Update([Large],new(150,150));Check.Equal(Small,s.Selected);Check.True(s.Locked);}),
         ("release clears overlay state",()=>{var s=new RegionSession();s.Begin();s.Update([Small],new(150,150));s.Wheel(120,new(150,150),8);s.End();Check.False(s.Active);Check.Equal<RegionCandidate?>(null,s.Selected);Check.Near(1,s.Scale);}),
         ("remembered manual shape has priority",()=> {var manual=Large with{Manual=true};var s=new RegionSession();s.Begin();s.Update([Small,manual],new(150,150));Check.Equal(manual,s.Selected);}),
@@ -24,6 +25,15 @@ internal static class RegionSessionTests
         ("concave shape can exclude foreign child rectangle",()=> {var s=RegionShape.Freehand([new(0,0),new(100,0),new(100,30),new(30,30),new(30,100),new(0,100)]);Check.False(s.Intersects(new(50,50,20,20)));Check.True(s.Intersects(new(10,50,20,20)));}),
         ("detector recognizes nested light panels",()=>DetectFixture(false)),
         ("detector recognizes nested dark panels",()=>DetectFixture(true)),
+        ("detector recognizes rounded panel among text and line noise",()=>
+        {
+            using var image=new Mat(600,800,MatType.CV_8UC4,new Scalar(245,245,245,255));var fill=new Scalar(45,45,48,255);
+            Cv2.Rectangle(image,new Rect(138,130,364,260),fill,-1);Cv2.Rectangle(image,new Rect(120,148,400,224),fill,-1);
+            foreach(var point in new[]{new OpenCvSharp.Point(138,148),new(502,148),new(138,372),new(502,372)})Cv2.Circle(image,point,18,fill,-1);
+            Cv2.PutText(image,"Document 123",new(30,60),HersheyFonts.HersheySimplex,1,new Scalar(30,30,30,255),2);
+            for(var n=0;n<8;n++)Cv2.Line(image,new(40,440+n*16),new(600-n*35,440+n*16),new Scalar(180,180,180,255));
+            Check.True(new BoxDetector().Detect(Frame(image)).Any(c=>IoU(c.Shape.Bounds,new(120,130,400,260))>.9));
+        }),
         ("uniform image does not invent a target",()=> {using var image=new Mat(500,700,MatType.CV_8UC4,new Scalar(245,245,245,255));Check.Equal(0,new BoxDetector().Detect(Frame(image)).Count);})
     };
 

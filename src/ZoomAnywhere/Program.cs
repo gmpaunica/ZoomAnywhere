@@ -23,6 +23,7 @@ internal static class Program
                 {
                     "--native-probe" => NativeDiagnostics.Probe(),
                     "--region-probe" => Rendering.RegionDiagnostics.Probe(report),
+                    "--region-integration" => Regions.RegionIntegrationProbe.Run(),
                     "--smoke-test" => IntegrationDiagnostics.HostSmoke(),
                     "--recovery-probe" => IntegrationDiagnostics.RecoverySmoke(),
                     "--render-settings" => IntegrationDiagnostics.RenderSettings(report+".png"),

@@ -18,7 +18,8 @@ internal sealed class TrayContext : ApplicationContext
     private readonly System.Windows.Forms.Timer timer;
     private AppSettings settings;
     private readonly string? loadError;
-    private SettingsForm? form;
+    private SettingsWindow? form;
+    private readonly SettingsTransaction transaction;
     private bool disposed;
 
     internal TrayContext(SingleInstance instance,bool background)
@@ -29,6 +30,12 @@ internal sealed class TrayContext : ApplicationContext
         recovery=new();
         try { input=new(settings,loaded.Error is not null,recovery); }
         catch { recovery.Dispose(); throw; }
+        transaction=new(settings,store.Save,StartupRegistration.Set,input.UpdateSettings);
+        if(loaded.Migrated)
+        {
+            try { store.Save(settings); loadError="Updated to 0.2. Hold "+settings.Activation.DisplayText+" and scroll to zoom. Release to restore. Your previous settings were backed up."; }
+            catch(Exception ex) { loadError="Your settings were migrated in memory. Saving the backup failed: "+ex.Message; }
+        }
         icon=AppArtwork.CreateIcon();
         var menu=new ContextMenuStrip();
         statusItem=new("ZoomAnywhere") { Enabled=false };
@@ -59,21 +66,19 @@ internal sealed class TrayContext : ApplicationContext
     private void ShowSettings()
     {
         input.Reset();
-        if(form is null || form.IsDisposed)
+        if(form is null)
         {
-            form=new(settings,() => input.Status,Save,input.TogglePause,loadError);
-            form.FormClosed+=(_,_) => form=null;
+            form=new(settings,() => input.Status,Save,input.TogglePause,input.SetRecording,input.CheckBinding,loadError);
+            form.Closed+=(_,_) => form=null;
+            System.Windows.Forms.Integration.ElementHost.EnableModelessKeyboardInterop(form);
             form.Show();
         }
-        else { if(form.WindowState==FormWindowState.Minimized) form.WindowState=FormWindowState.Normal; form.Show(); form.Activate(); }
+        else { if(form.WindowState==System.Windows.WindowState.Minimized) form.WindowState=System.Windows.WindowState.Normal; form.Show(); form.Activate(); }
     }
 
     private void Save(AppSettings value)
     {
-        value.Validate();
-        // Apply startup registration only after an explicit settings change.
-        if(value.StartAtLogin!=settings.StartAtLogin) StartupRegistration.Set(value.StartAtLogin);
-        store.Save(value); input.UpdateSettings(value); settings=value;
+        transaction.Apply(value); settings=transaction.Current;
     }
 
     private void OnSession(object sender,SessionSwitchEventArgs args) => input.ResetForSystemChange();
@@ -90,7 +95,7 @@ internal sealed class TrayContext : ApplicationContext
         {
             disposed=true; timer.Stop(); timer.Dispose();
             SystemEvents.SessionSwitch-=OnSession; SystemEvents.PowerModeChanged-=OnPower; SystemEvents.DisplaySettingsChanged-=OnDisplay;
-            form?.Close(); form?.Dispose();
+            form?.Close();
             input.Dispose(); recovery.Dispose();
             tray.Visible=false; tray.ContextMenuStrip?.Dispose(); tray.Dispose(); icon.Dispose();
         }

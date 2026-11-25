@@ -13,7 +13,13 @@ using AlphaMode=Vortice.DCommon.AlphaMode;
 
 namespace ZoomAnywhere.Rendering;
 
-internal sealed class RegionRenderer : IDisposable
+internal interface IRegionRenderer : IDisposable
+{
+    void Draw(ID3D11Texture2D source,RegionShape region,PixelRect crop,PointD frameOrigin,bool preview);
+    void Hide();
+}
+
+internal sealed class RegionRenderer : IRegionRenderer
 {
     private readonly GpuDevice gpu;
     private readonly OverlayWindow window=new();
@@ -43,7 +49,7 @@ internal sealed class RegionRenderer : IDisposable
         visual=composition.CreateVisual();target.SetRoot(visual).CheckError();
     }
 
-    internal void Draw(ID3D11Texture2D source,RegionShape region,PixelRect crop,PointD frameOrigin,bool preview)
+    public void Draw(ID3D11Texture2D source,RegionShape region,PixelRect crop,PointD frameOrigin,bool preview)
     {
         var w=Math.Max(1,(int)Math.Ceiling(region.Bounds.Width));var h=Math.Max(1,(int)Math.Ceiling(region.Bounds.Height));
         if(w!=width || h!=height || swap is null) Resize(w,h);
@@ -87,7 +93,7 @@ internal sealed class RegionRenderer : IDisposable
 
     internal byte[] ReadOutput()
     {if(swap is null)return [];using var back=swap.GetBuffer<ID3D11Texture2D>(0);return gpu.ReadPixels(back);}
-    internal void Hide(){NativeMethods.SetWindowPos(window.Handle,0,0,0,0,0,0x97);visible=false;}
+    public void Hide(){NativeMethods.SetWindowPos(window.Handle,0,0,0,0,0,0x97);visible=false;}
     public void Dispose()
     {Hide();context.Target=null;mask?.Dispose();output?.Dispose();swap?.Dispose();visual.Dispose();target.Dispose();composition.Dispose();context.Dispose();device.Dispose();factory.Dispose();window.Dispose();}
 

@@ -7,6 +7,11 @@ public sealed class InputGate
     private readonly HashSet<int> consumedButtons = [];
     private readonly HashSet<int> consumedKeys = [];
     private readonly HashSet<int> forwardedKeys = [];
+    public bool HasConsumedKey(int key)=>consumedKeys.Contains(key);
+    public void ConsumeKeyDown(int key)=>consumedKeys.Add(key);
+    public bool HasForwardedKey(int key)=>forwardedKeys.Contains(key);
+    public bool HasConsumedButton(int button)=>consumedButtons.Contains(button);
+    public void Clear(){consumedButtons.Clear();consumedKeys.Clear();forwardedKeys.Clear();}
 
     public static bool Matches(ZoomModifier modifier,bool control,bool alt,bool shift,bool windows) =>
         control && !shift && !windows && alt == (modifier == ZoomModifier.ControlAlt);

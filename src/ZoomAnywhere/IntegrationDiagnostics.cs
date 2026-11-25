@@ -31,51 +31,51 @@ public static class IntegrationDiagnostics
 
     public static string RenderSettings(string path)
     {
-        using var form=new SettingsForm(new(),() => new(false,false,1,"Approve an app to begin",true),_ => {},() => {});
-        form.Show(); Application.DoEvents(); form.PerformLayout();
-        if(!form.Controls.Cast<Control>().Any(c => c.Visible)) throw new InvalidOperationException("Settings render has no visible child controls: the form has not been shown.");
-        var clipped=Clipped(form).ToArray();
-        if(clipped.Length>0) throw new InvalidOperationException("Settings controls clipped: "+string.Join(", ",clipped.Take(8)));
-        var original=form.Size;
-        form.Size=form.MinimumSize; Application.DoEvents(); form.PerformLayout();
-        clipped=Clipped(form).ToArray();
-        if(clipped.Length>0) throw new InvalidOperationException("Settings controls clipped at minimum size: "+string.Join(", ",clipped.Take(8)));
-        form.Size=original; Application.DoEvents(); form.PerformLayout();
-        if(Screen.AllScreens.FirstOrDefault(s => !s.Primary) is { } secondary)
+        var reports=new List<string>();
+        foreach(var theme in new[]{ThemePreference.Light,ThemePreference.Dark})
         {
-            form.Location=new(secondary.WorkingArea.Left+20,secondary.WorkingArea.Top+20); Application.DoEvents();
-            if(form.Height>secondary.WorkingArea.Height || form.Width>secondary.WorkingArea.Width)
-                throw new InvalidOperationException($"Settings window does not fit the secondary display after DPI scaling: bounds={form.Bounds}, minimum={form.MinimumSize}, work={secondary.WorkingArea}, dpi={form.DeviceDpi}.");
-            clipped=Clipped(form).ToArray();
-            if(clipped.Length>0) throw new InvalidOperationException("Settings controls clipped after DPI change: "+string.Join(", ",clipped.Take(8)));
-            form.Location=new(Screen.PrimaryScreen!.WorkingArea.Left+30,Screen.PrimaryScreen.WorkingArea.Top+30); Application.DoEvents();
+            var form=new SettingsWindow(new(){Theme=theme},()=>new(false,false,1,"Approve an app to begin",true),_=>{},()=>{});
+            System.Windows.Forms.Integration.ElementHost.EnableModelessKeyboardInterop(form);
+            try
+            {
+                form.Show();Pump();
+                foreach(var section in new[]{"Zoom & Regions","General","Shortcuts","Applications"})
+                {
+                    form.SelectSection(section);Pump();
+                    var suffix=theme+"-"+section.Replace(" & ","-");
+                    Snapshot(form,path+"."+suffix+".png");
+                }
+                form.SelectSection("Zoom & Regions");form.Width=form.MinWidth;form.Height=form.MinHeight;Pump();Snapshot(form,path+"."+theme+"-minimum.png");
+                foreach(var screen in Screen.AllScreens)
+                {
+                    var handle=new System.Windows.Interop.WindowInteropHelper(form).Handle;
+                    NativeMethods.SetWindowPos(handle,0,screen.WorkingArea.X+10,screen.WorkingArea.Y+10,0,0,0x15);Pump();
+                    var dpi=System.Windows.Media.VisualTreeHelper.GetDpi(form);
+                    if(form.ActualWidth*dpi.DpiScaleX>screen.WorkingArea.Width+1 || form.ActualHeight*dpi.DpiScaleY>screen.WorkingArea.Height+1)
+                        throw new InvalidOperationException("Settings exceed monitor work area at "+dpi.PixelsPerDip);
+                    reports.Add($"{theme} monitor={screen.DeviceName} dpi={dpi.PixelsPerDip:0.00} fit={form.ActualWidth:0}x{form.ActualHeight:0}");
+                }
+            }
+            finally{form.Close();Pump();}
         }
-        form.Size=original; Application.DoEvents(); form.PerformLayout();
-        clipped=Clipped(form).ToArray();
-        if(clipped.Length>0) throw new InvalidOperationException("Settings controls clipped after returning to primary: "+string.Join(", ",clipped.Take(8)));
-        using var bitmap=new Bitmap(form.Width,form.Height);
-        File.WriteAllLines(path+".layout.txt",LayoutDetails(form));
-        form.DrawToBitmap(bitmap,new(0,0,bitmap.Width,bitmap.Height));
-        bitmap.Save(path,System.Drawing.Imaging.ImageFormat.Png);
-        return $"PASS settings rendered: {bitmap.Width}×{bitmap.Height}";
+        var contrast=new SettingsWindow(new(),()=>new(false,false,1,"Ready",true),_=>{},()=>{},highContrastOverride:true);
+        try{contrast.Show();Pump();Snapshot(contrast,path+".high-contrast.png");}finally{contrast.Close();Pump();}
+        return "PASS light/dark settings, all sections, minimum size, system-color contrast rendering and available monitor DPI fit\n"+string.Join("\n",reports);
     }
 
-    private static IEnumerable<string> Clipped(Control parent)
+    private static void Snapshot(System.Windows.Window form,string path)
     {
-        foreach(Control child in parent.Controls)
-        {
-            if(!child.Visible) continue;
-            var canScroll=parent is ScrollableControl { AutoScroll:true };
-            if(!canScroll && (child.Right>parent.ClientSize.Width+2 || child.Left< -2 || child.Bottom>parent.ClientSize.Height+2 || child.Top< -2)) yield return child.GetType().Name+" "+child.Text;
-            if(child is Label && child.Height==0 && !string.IsNullOrEmpty(child.Text)) yield return "Collapsed label "+child.Text;
-            foreach(var nested in Clipped(child)) yield return nested;
-        }
+        form.UpdateLayout();
+        var root=(System.Windows.FrameworkElement)form.Content;
+        if(root.ActualWidth<100 || root.ActualHeight<100)throw new InvalidOperationException("Settings layout is empty.");
+        var image=new System.Windows.Media.Imaging.RenderTargetBitmap((int)Math.Ceiling(root.ActualWidth),(int)Math.Ceiling(root.ActualHeight),96,96,System.Windows.Media.PixelFormats.Pbgra32);
+        image.Render(root);var encoder=new System.Windows.Media.Imaging.PngBitmapEncoder();encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(image));
+        using var output=File.Create(path);encoder.Save(output);
     }
-
-    private static IEnumerable<string> LayoutDetails(Control parent,int depth=0)
+    private static void Pump()
     {
-        yield return new string(' ',depth)+parent.GetType().Name+" "+parent.Text.Replace("\n"," ")[..Math.Min(parent.Text.Length,35)]+$" bounds={parent.Bounds} visible={parent.Visible} max={parent.MaximumSize} pref={parent.PreferredSize} font={parent.Font.Size}";
-        foreach(Control child in parent.Controls) foreach(var line in LayoutDetails(child,depth+1)) yield return line;
+        var deadline=Stopwatch.StartNew();
+        while(deadline.ElapsedMilliseconds<180){Application.DoEvents();Thread.Sleep(10);}
     }
 
     public static string RecoverySmoke()
