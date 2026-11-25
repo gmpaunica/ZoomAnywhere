@@ -1,0 +1,7 @@
+.tools/
+.superpowers/
+artifacts/
+**/bin/
+**/obj/
+.vs/
+*.user
