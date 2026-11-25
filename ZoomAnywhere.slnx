@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/ZoomAnywhere.Core/ZoomAnywhere.Core.csproj" />
+    <Project Path="src/ZoomAnywhere/ZoomAnywhere.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/ZoomAnywhere.Tests/ZoomAnywhere.Tests.csproj" />
+  </Folder>
+</Solution>
