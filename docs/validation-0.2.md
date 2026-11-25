@@ -34,3 +34,11 @@ A further native regression showed that a disabled composition window still appe
 - This is an unsigned portable preview. The measured frame rate is specific to this machine and fixture; 60 fps remains a target.
 
 Release-package extraction, checksum and launcher results are recorded after final packaging below.
+
+## Final delivery
+
+The final ZIP contains application revision `0.2.0+3a19c31f5b4c5657e451ce5cc7af7d94a4612e70`. Its SHA-256 is `3abf99e075ddb18157ff63fe581ed6269aa1a10f67cd5983a17e8c7202e56e28`. The checksum file matches, and extracted-package host and region-integration diagnostics pass. The preserved v0.1 ZIP still matches its original checksum.
+
+`Run ZoomAnywhere.cmd` launched the final published executable. Its visible ZoomAnywhere settings window responds. The user's real v1 settings migrated to v2 with the original backup retained; the single approved app and empty exclusion list were preserved.
+
+Source changes are committed on the feature branch. No remote publication or branch merge was performed.
