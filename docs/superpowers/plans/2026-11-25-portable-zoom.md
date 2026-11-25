@@ -79,7 +79,7 @@
 
 **Files:** README, scripts, release ZIP, verification log.
 
-- [ ] Publish a self-contained Windows x64 folder and ZIP with README; execute the published binary's diagnostic/smoke commands.
-- [ ] Run all tests, native read-back/reset checks, host startup/single-instance smoke, settings-render inspection, and controlled parent-kill recovery probe. Record actual results and manual checks not possible here.
-- [ ] Request a fresh whole-project review against spec, plan, Review Focus and ledger; fix important findings with regression tests and rerun the suite.
-- [ ] Commit final changes and deliver direct links to executable/ZIP and controls. Do not claim game/hardware interaction tests not performed.
+- [x] Publish a self-contained Windows x64 folder and ZIP with README; execute the published binary's diagnostic/smoke commands.
+- [x] Run all tests, native read-back/reset checks, host startup/single-instance smoke, settings-render inspection, and controlled parent-kill recovery probe. Record actual results and manual checks not possible here.
+- [x] Request a fresh whole-project review against spec, plan, Review Focus and ledger; fix important findings with regression tests and rerun the suite.
+- [x] Commit final changes and deliver direct links to executable/ZIP and controls. Do not claim game/hardware interaction tests not performed.
