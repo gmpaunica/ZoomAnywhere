@@ -1,0 +1,28 @@
+namespace ZoomAnywhere.Tests;
+
+internal static class Program
+{
+    [STAThread]
+    private static int Main(string[] args)
+    {
+        var tests = PolicyTests.All.Concat(ZoomTests.All).Concat(InputTests.All).ToArray();
+        var failed = 0;
+        foreach (var (name, test) in tests)
+        {
+            try { test(); Console.WriteLine($"PASS {name}"); }
+            catch (Exception ex) { failed++; Console.WriteLine($"FAIL {name}: {ex.Message}"); }
+        }
+        Console.WriteLine($"{tests.Length - failed}/{tests.Length} passed");
+        return failed == 0 ? 0 : 1;
+    }
+}
+
+internal static class Check
+{
+    internal static void True(bool actual) { if (!actual) throw new Exception("Expected true."); }
+    internal static void False(bool actual) => True(!actual);
+    internal static void Equal<T>(T expected, T actual)
+    { if (!EqualityComparer<T>.Default.Equals(expected, actual)) throw new Exception($"Expected {expected}, got {actual}."); }
+    internal static void Near(double expected, double actual, double tolerance = 0.001)
+    { if (Math.Abs(expected - actual) > tolerance) throw new Exception($"Expected approximately {expected}, got {actual}."); }
+}

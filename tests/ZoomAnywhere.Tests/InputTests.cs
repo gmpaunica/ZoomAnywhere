@@ -1,0 +1,26 @@
+using ZoomAnywhere.Core;
+
+namespace ZoomAnywhere.Tests;
+
+internal static class InputTests
+{
+    internal static IEnumerable<(string, Action)> All => new (string, Action)[]
+    {
+        ("exact Ctrl chord matches default", () => Check.True(InputGate.Matches(ZoomModifier.Control,true,false,false,false))),
+        ("extra Alt does not match default", () => Check.False(InputGate.Matches(ZoomModifier.Control,true,true,false,false))),
+        ("extra Shift never starts zoom", () => Check.False(InputGate.Matches(ZoomModifier.Control,true,false,true,false))),
+        ("Windows key never starts zoom", () => Check.False(InputGate.Matches(ZoomModifier.Control,true,false,false,true))),
+        ("Ctrl Alt alternative requires both", () => { Check.False(InputGate.Matches(ZoomModifier.ControlAlt,true,false,false,false)); Check.True(InputGate.Matches(ZoomModifier.ControlAlt,true,true,false,false)); }),
+        ("first click and release are both consumed", () => { var g=new InputGate(); Check.Equal(new InputDecision(true,true),g.Button(1,true,true)); Check.Equal(new InputDecision(true,false),g.Button(1,false,false)); }),
+        ("ordinary click passes through", () => { var g=new InputGate(); Check.False(g.Button(1,true,false).Consume); Check.False(g.Button(1,false,false).Consume); }),
+        ("second button after reset does not lose pending release", () => { var g=new InputGate(); g.Button(1,true,true); g.Button(2,true,false); Check.True(g.Button(1,false,false).Consume); Check.False(g.Button(2,false,false).Consume); }),
+        ("escape key repeat and release are consumed", () => { var g=new InputGate(); Check.Equal(new InputDecision(true,true),g.Key(27,true,true)); Check.True(g.Key(27,true,false).Consume); Check.True(g.Key(27,false,false).Consume); }),
+        ("typing exits before key passes", () => { var g=new InputGate(); Check.Equal(new InputDecision(false,true),g.Key(65,true,true)); }),
+        ("releasing modifier preserves zoom", () => { var g=new InputGate(); Check.Equal(new InputDecision(false,false),g.Key(17,false,true)); }),
+        ("unapproved app receives original wheel", () => { var g=new InputGate(); Check.Equal(new InputDecision(false,false),g.Wheel(true,false,false,false)); }),
+        ("approved chord consumes wheel without resetting", () => { var g=new InputGate(); Check.Equal(new InputDecision(true,false),g.Wheel(true,true,false,false)); }),
+        ("ordinary wheel exits active inspection", () => { var g=new InputGate(); Check.Equal(new InputDecision(true,true),g.Wheel(false,true,false,true)); }),
+        ("horizontal wheel exits inspection", () => { var g=new InputGate(); Check.Equal(new InputDecision(true,true),g.Wheel(true,true,true,true)); }),
+        ("ineligible target cancels active inspection", () => { var g=new InputGate(); Check.Equal(new InputDecision(true,true),g.Wheel(true,false,false,true)); })
+    };
+}
