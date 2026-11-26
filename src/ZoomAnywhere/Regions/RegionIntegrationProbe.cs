@@ -25,6 +25,7 @@ internal static class RegionIntegrationProbe
         });
         var path=ProcessIdentity.FromProcess((uint)Environment.ProcessId)??throw new InvalidOperationException("Source identity unavailable.");
         var settings=new AppSettings(){ApprovedApps=[path]};
+        VerifyWheelSelection(settings,screen);
         using var child=new ForeignWindowFixture(source.Handle);
         Application.DoEvents();
         var sourceHandle=source.Handle;
@@ -80,7 +81,23 @@ internal static class RegionIntegrationProbe
         };
         timer.Start();Application.Run();
         if(failure is not null)throw failure;
-        return "PASS live automatic detection/lock, static-source hold >2.6s, foreign-child notch sampling exclusion, moved/new child cancellation, freehand drawing, shape reuse, zoom and resize cancellation on owned fixtures; no synthetic input.";
+        return "PASS live automatic detection/lock, first-wheel event-coordinate selection, static-source hold >2.6s, foreign-child notch sampling exclusion, moved/new child cancellation, freehand drawing, shape reuse, zoom and resize cancellation on owned fixtures; no synthetic input.";
     }
     private sealed class ProbeSource : Form {protected override bool ShowWithoutActivation=>true;}
+
+    private static void VerifyWheelSelection(AppSettings settings,Screen screen)
+    {
+        using var source=new OwnedWindowHost(()=>
+        {
+            var form=new ProbeSource {FormBorderStyle=FormBorderStyle.None,StartPosition=FormStartPosition.Manual,Bounds=screen.Bounds,TopMost=true,ShowInTaskbar=false};
+            form.Paint+=(_,e)=>{e.Graphics.Clear(Color.FromArgb(20,20,20));e.Graphics.FillRectangle(Brushes.LightPink,100,100,200,200);e.Graphics.FillRectangle(Brushes.LightBlue,500,100,200,200);};return form;
+        });
+        var geometry=WindowGeometry.Read(source.Handle);var first=new PointD(geometry.Client.X+200,geometry.Client.Y+200);
+        var second=new PointD(geometry.Client.X+600,geometry.Client.Y+200);
+        using var engine=new RegionEngine(settings,()=>source.Handle,()=>first);
+        engine.Begin(source.Handle);ShapeInputProbe.Wait(()=>engine.Status.Target?.Shape.Contains(new(first.X-geometry.Frame.X,first.Y-geometry.Frame.Y))==true,"first wheel fixture target");
+        // Leave the timer's pointer on A: only the wheel event knows it moved to B.
+        engine.Wheel(120,second);ShapeInputProbe.Wait(()=>engine.Status.Locked,"immediate wheel lock");
+        ShapeInputProbe.Check(engine.Status.Target?.Shape.Contains(new(second.X-geometry.Frame.X,second.Y-geometry.Frame.Y))==true,"First wheel locked the previous hover target instead of the event coordinates.");
+    }
 }

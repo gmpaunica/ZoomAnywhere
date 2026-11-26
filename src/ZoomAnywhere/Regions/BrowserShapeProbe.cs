@@ -53,6 +53,10 @@ internal static class BrowserShapeProbe
                     ProbeInput.SetCursorPos(point.X,point.Y);
                 }
                 else{chord=true;ProbeInput.Chord(true);}
+                ShapeInputProbe.Wait(()=>input.RegionStatus?.Target is not null,"browser/PDF shape preview",10000);
+                // The two flat colors can also describe a control in a circular
+                // panel. Exercise real Tab selection when that boundary is ambiguous.
+                if(input.RegionStatus?.Target?.Label!="Circle"){ProbeInput.Key(9,true);ProbeInput.Key(9,false);}
                 ShapeInputProbe.Wait(()=>input.RegionStatus?.Target?.Label=="Circle","browser/PDF circular frame preview",10000);
                 var target=input.RegionStatus!.Target!;ShapeInputProbe.Check(IoU(initial,target.Shape.Bounds)>.90,"Browser selected a different circle than the original avatar frame.");
                 ProbeInput.Wheel(240);ShapeInputProbe.Wait(()=>input.RegionStatus is {Locked:true,Scale:>1.4},"browser/PDF bounded zoom");

@@ -52,6 +52,35 @@ public sealed record RegionShape
         }
         return union==0?0:intersection/(double)union;
     }
+    public bool BoundaryMatches(RegionShape other,double tolerance=3)
+    {
+        if(ReferenceEquals(this,other))return true;
+        if(!double.IsFinite(tolerance) || tolerance<=0)throw new ArgumentOutOfRangeException(nameof(tolerance));
+        // Area samples can miss a deep, thin notch. Compare both complete outlines
+        // as well, so a local change cannot inherit an older clipping mask.
+        return Near(Points,other.Points) && Near(other.Points,Points);
+        bool Near(PointD[] source,PointD[] target)
+        {
+            for(var i=0;i<source.Length;i++)
+            {
+                var a=source[i];var b=source[(i+1)%source.Length];var dx=b.X-a.X;var dy=b.Y-a.Y;
+                var steps=Math.Max(1,(int)Math.Ceiling(Math.Sqrt(dx*dx+dy*dy)/tolerance));
+                for(var n=0;n<steps;n++)
+                {
+                    var p=new PointD(a.X+dx*n/steps,a.Y+dy*n/steps);var close=false;
+                    for(var j=0;j<target.Length;j++)
+                    {
+                        var c=target[j];var d=target[(j+1)%target.Length];var x=d.X-c.X;var y=d.Y-c.Y;var length=x*x+y*y;
+                        var t=length==0?0:Math.Clamp(((p.X-c.X)*x+(p.Y-c.Y)*y)/length,0,1);
+                        var ex=p.X-c.X-t*x;var ey=p.Y-c.Y-t*y;
+                        if(ex*ex+ey*ey<=tolerance*tolerance){close=true;break;}
+                    }
+                    if(!close)return false;
+                }
+            }
+            return true;
+        }
+    }
     public bool Intersects(PixelRect rectangle)
     {
         if(!Bounds.Intersects(rectangle))return false;

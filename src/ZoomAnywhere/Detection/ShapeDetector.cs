@@ -11,11 +11,18 @@ public sealed class ShapeDetector : IRegionDetector
     {
         if(frame.Width<1 || frame.Height<1 || frame.Bgra.Length!=checked(frame.Width*frame.Height*4))throw new ArgumentException("Invalid source frame.");
         using var input=Mat.FromPixelData(frame.Height,frame.Width,MatType.CV_8UC4,frame.Bgra);
-        using var gray=new Mat();using var scaled=new Mat();using var edges=new Mat();
-        Cv2.CvtColor(input,gray,ColorConversionCodes.BGRA2GRAY);
+        using var color=new Mat();using var gray=new Mat();using var scaled=new Mat();using var edges=new Mat();
+        Cv2.CvtColor(input,color,ColorConversionCodes.BGRA2BGR);
         var scale=Math.Min(1,1280d/Math.Max(frame.Width,frame.Height));
-        Cv2.Resize(gray,scaled,new(Math.Max(1,(int)(frame.Width*scale)),Math.Max(1,(int)(frame.Height*scale))),0,0,InterpolationFlags.Area);
-        Cv2.GaussianBlur(scaled,scaled,new(3,3),.6);Cv2.Canny(scaled,edges,10,30);
+        Cv2.Resize(color,scaled,new(Math.Max(1,(int)(frame.Width*scale)),Math.Max(1,(int)(frame.Height*scale))),0,0,InterpolationFlags.Area);
+        Cv2.GaussianBlur(scaled,scaled,new(3,3),.6);Cv2.CvtColor(scaled,gray,ColorConversionCodes.BGR2GRAY);Cv2.Canny(gray,edges,10,30);
+        var channels=Cv2.Split(scaled);
+        try
+        {
+            using var chromaEdges=new Mat();
+            foreach(var channel in channels){Cv2.Canny(channel,chromaEdges,10,30);Cv2.BitwiseOr(edges,chromaEdges,edges);}
+        }
+        finally{foreach(var channel in channels)channel.Dispose();}
         using(var kernel=Cv2.GetStructuringElement(MorphShapes.Rect,new(3,3)))Cv2.MorphologyEx(edges,edges,MorphTypes.Close,kernel);
         Cv2.FindContours(edges,out Point[][] contours,out _,RetrievalModes.Tree,ContourApproximationModes.ApproxSimple);
         var glyphBoxes=contours.Select(Cv2.BoundingRect).Where(r=>r.Height>=8*scale && r.Width>=2*scale && r.Width<=r.Height*1.4).ToArray();
@@ -28,8 +35,6 @@ public sealed class ShapeDetector : IRegionDetector
             if(IsTextCluster(rect,glyphBoxes))continue;
             var bounds=new PixelRect(rect.X/scale,rect.Y/scale,rect.Width/scale,rect.Height/scale);
             if(bounds.Intersection(frame.Client) is var visible && visible.Width*visible.Height<bounds.Width*bounds.Height*.995)continue;
-            // A capture/client border is never a substitute for an individual shape.
-            if(bounds.Width>=frame.Client.Width*.94 && bounds.Height>=frame.Client.Height*.90)continue;
             var extent=area/(rect.Width*(double)rect.Height);
             using var hull=InputArray.Create(Cv2.ConvexHull(contour));var hullArea=Math.Abs(Cv2.ContourArea(hull));
             if(extent<.20 || hullArea<1 || area/hullArea<.40)continue;
@@ -48,15 +53,39 @@ public sealed class ShapeDetector : IRegionDetector
             var points=fine.Select(p=>new PointD(p.X/scale,p.Y/scale)).ToArray();
             RegionShape shape;
             try{shape=RegionShape.Freehand(points);}catch(ArgumentException){continue;}
-            if(found.Any(c=>Overlap(c.Shape.Bounds,shape.Bounds)>.92 && c.Shape.MaskSimilarity(shape)>.90))continue;
+            // Only an outline following the actual client perimeter is its border.
+            // Large curved shapes can share those bounds without following its edges.
+            if(bounds.Width>=frame.Client.Width*.94 && bounds.Height>=frame.Client.Height*.90 &&
+                shape.BoundaryMatches(RegionShape.Rectangle(frame.Client),Math.Max(4/scale,Math.Min(frame.Client.Width,frame.Client.Height)*.02)))continue;
+            if(found.Any(c=>Overlap(c.Shape.Bounds,shape.Bounds)>.92 && c.Shape.MaskSimilarity(shape)>.90 && c.Shape.BoundaryMatches(shape,3/scale)))continue;
             found.Add(new(shape,confidence,label));
         }
-        // Picture detail inside a circular image isn't a separate UI frame. Likewise,
-        // irregular texture contours inside a clean frame do not outrank that frame.
-        return found.Where(c=>!found.Any(parent=>!ReferenceEquals(parent,c) &&
+        // Retain nested controls. Multicolor picture detail is ambiguous, so prefer
+        // its enclosing frame automatically while leaving every outline on Tab.
+        var pictureFrames=found.Where(parent=>parent.Label!="Outline" && found.Any(c=>Encloses(parent,c)) && HasPictureDetail(parent.Shape,frame)).ToArray();
+        return found.Select(c=>pictureFrames.Any(parent=>Encloses(parent,c))?c with{ExplicitOnly=true}:c)
+            .OrderBy(c=>c.ExplicitOnly).ThenByDescending(c=>c.Confidence).Take(128).ToArray();
+    }
+
+    private static bool Encloses(RegionCandidate parent,RegionCandidate c)=>!ReferenceEquals(parent,c) &&
             parent.Shape.Bounds.Width*parent.Shape.Bounds.Height>c.Shape.Bounds.Width*c.Shape.Bounds.Height*1.15 &&
-            (parent.Label is "Circle" or "Ellipse" || (c.Label=="Outline" && parent.Label!="Outline")) &&
-            c.Shape.Points.All(parent.Shape.Contains))).OrderByDescending(c=>c.Confidence).Take(128).ToArray();
+            c.Shape.Points.All(parent.Shape.Contains);
+
+    private static bool HasPictureDetail(RegionShape shape,DetectionFrame frame)
+    {
+        var colors=new Dictionary<int,int>();var samples=0;var b=shape.Bounds;
+        var step=Math.Max(1,Math.Min(b.Width,b.Height)/64);
+        for(var y=b.Y+3;y<b.Bottom-3;y+=step)for(var x=b.X+3;x<b.Right-3;x+=step)
+        {
+            if(!shape.Contains(new(x,y)) || !shape.Contains(new(x-3,y)) || !shape.Contains(new(x+3,y)) ||
+                !shape.Contains(new(x,y-3)) || !shape.Contains(new(x,y+3)))continue;
+            var index=((int)y*frame.Width+(int)x)*4;var pixels=frame.Bgra;
+            var key=(pixels[index]>>5)|((pixels[index+1]>>5)<<3)|((pixels[index+2]>>5)<<6);
+            colors[key]=colors.GetValueOrDefault(key)+1;samples++;
+        }
+        var substantial=colors.Where(c=>c.Value>=Math.Max(2,samples/500)).Select(c=>c.Key).ToArray();
+        var colorful=substantial.Count(c=>Math.Max(c&7,Math.Max((c>>3)&7,(c>>6)&7))-Math.Min(c&7,Math.Min((c>>3)&7,(c>>6)&7))>=1);
+        return substantial.Length>=3 && (substantial.Length>=8 || colorful>=1);
     }
 
     private static bool IsEllipse(Point[] contour,double area)

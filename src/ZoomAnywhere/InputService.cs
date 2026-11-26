@@ -101,7 +101,8 @@ internal sealed class InputService : IDisposable
     {
         if(diagnosticInputTarget is null)return;
         var state=regions?.Status;
-        trace.Enqueue($"{Environment.TickCount64} {operation}; mode={settings.Mode}; hold={hold.Active}; wheelLease={shapeWheel.Owned}; target={state?.Target?.Label??"none"}; bounds={state?.Target?.Shape.Bounds}; points={state?.Target?.Shape.Points.Length??0}; scale={state?.Scale:0.00}; source={state?.Source}; status={state?.Message}");
+        var front=ProcessIdentity.Root(NativeMethods.GetForegroundWindow());var hit=ProcessIdentity.PointerWindow();
+        trace.Enqueue($"{Environment.TickCount64} {operation}; mode={settings.Mode}; hold={hold.Active}; wheelLease={shapeWheel.Owned}; chord={Held()}; front={front}; hit={hit}; hitRoot={ProcessIdentity.Root(hit)}; accepted={acceptedRoot}; target={state?.Target?.Label??"none"}; bounds={state?.Target?.Shape.Bounds}; points={state?.Target?.Shape.Points.Length??0}; scale={state?.Scale:0.00}; source={state?.Source}; status={state?.Message}");
         while(trace.Count>128)trace.TryDequeue(out _);
     }
     internal bool ProbeEligibility(){var value=false;Schedule(()=>value=Eligible(),true);return value;}
@@ -162,14 +163,19 @@ internal sealed class InputService : IDisposable
             if(msg is 0x20A or 0x20E)
             {
                 if(drawing)return 1;
-                if(settings.Mode==ZoomMode.AutoRegion && shapeWheel.Consume(Held(),OriginalShapeContext(mouse.Point)))
+                if(settings.Mode==ZoomMode.AutoRegion && shapeWheel.Owned)
                 {
-                    if(hold.Active)
+                    if(!shapeWheel.Consume(Held(),OriginalShapeContext(mouse.Point)))
+                    {Cancel(true);Note("shape-context-lost-in-hook");}
+                    else
                     {
-                        if(msg==0x20E || paused || recording || !recovery.IsAlive || !displayNeutral || targets.OtherMagnifierRunning)Cancel();
-                        else regions!.Wheel(unchecked((short)(mouse.Data>>16)),p);
+                        if(hold.Active)
+                        {
+                            if(msg==0x20E || paused || recording || !recovery.IsAlive || !displayNeutral || targets.OtherMagnifierRunning)Cancel();
+                            else regions!.Wheel(unchecked((short)(mouse.Data>>16)),p);
+                        }
+                        Note("shape-wheel-consumed");return 1;
                     }
-                    Note("shape-wheel-consumed");return 1;
                 }
                 if(hold.Active)
                 {
@@ -204,6 +210,8 @@ internal sealed class InputService : IDisposable
         try
         {
             if(!recovery.IsAlive){Fail("Recovery helper stopped. Restart ZoomAnywhere.");return;}
+            if(shapeWheel.Owned && (!Held() || !NativeMethods.GetPhysicalCursorPos(out var pointer) || !OriginalShapeContext(pointer)))
+            {Cancel(true);Note("shape-context-lost-in-timer");}
             ReconcileRegionHold();
             displayNeutral=session.IsZoomed||native.Read().IsIdentity;
             if(hold.Active && (!Held()||!Eligible()))Cancel();

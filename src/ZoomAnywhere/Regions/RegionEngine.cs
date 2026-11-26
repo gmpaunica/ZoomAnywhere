@@ -75,7 +75,16 @@ internal sealed class RegionEngine : IDisposable
     internal void Stop()=>Post(()=>StopCore("Ready"));
     internal void Update(AppSettings value)=>Post(()=>{StopCore("Ready");settings=value;});
     internal void RemoveWindow(nint hwnd)=>Post(()=>{shapes.RemoveWindow(hwnd);if(guard?.Token.Handle==hwnd)StopCore("Window closed");});
-    internal void Wheel(int delta,PointD screen)=>Post(()=>{if(guard is null || drawing)return;session.Wheel(delta,ToFrame(screen),settings.MaximumZoom);Render();});
+    internal void Wheel(int delta,PointD screen)=>Post(()=>
+    {
+        if(guard is null || drawing)return;
+        if(!session.Locked)
+        {
+            Render();if(guard is null)return;
+            UpdateCandidates(ToFrame(screen));
+        }
+        session.Wheel(delta,ToFrame(screen),settings.MaximumZoom);Render();
+    });
     internal void Cycle(bool reverse)=>Post(()=>{session.Cycle(reverse);Render();});
     internal void DrawMode(bool value)=>Post(()=>{freehand=value;dragging=false;path.Clear();drawingShape=null;});
     internal void DrawMove(PointD screen){if(Status.Drawing && drawnPoints.Count<4096){drawnPoints.Enqueue(screen);FrameReady();}}

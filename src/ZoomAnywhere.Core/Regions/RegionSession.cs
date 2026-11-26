@@ -19,13 +19,14 @@ public sealed class RegionSession
     public void Update(IEnumerable<RegionCandidate> values,PointD pointer)
     {
         if(!Active || Locked)return;
-        candidates=values.Where(c=>c.Shape.Contains(pointer)).OrderByDescending(c=>c.Manual).ThenBy(c=>c.ExplicitOnly).ThenByDescending(c=>Math.Floor(c.Confidence*10)).ThenBy(c=>c.Shape.Bounds.Width*c.Shape.Bounds.Height).ToArray();
+        candidates=values.Where(c=>c.Shape.Contains(pointer)).OrderByDescending(c=>c.Manual).ThenBy(c=>c.ExplicitOnly).ThenBy(c=>c.Shape.Bounds.Width*c.Shape.Bounds.Height).ThenByDescending(c=>c.Confidence).ToArray();
         var keep=Selected is not null && Selected.Shape.Contains(pointer)?candidates.FirstOrDefault(c=>Same(c,Selected)):null;
         var best=candidates.FirstOrDefault(c=>!c.ExplicitOnly);
+        if(keep is null)cycled=false;
         // Stabilize a matching boundary, not its entire enclosing parent. Entering a
         // new nested target must update the preview before the first scroll.
         if(keep is null || (!cycled && best is not null && !Same(best,keep) &&
-            (best.Manual || (!keep.Manual && best.Shape.Bounds.Width*best.Shape.Bounds.Height<keep.Shape.Bounds.Width*keep.Shape.Bounds.Height*.90))))
+            (best.Manual || (!keep.Manual && best.Shape.Bounds.Width*best.Shape.Bounds.Height<keep.Shape.Bounds.Width*keep.Shape.Bounds.Height))))
             Selected=best;
         if(Selected is not null)Crop=Selected.Shape.Bounds;
     }
@@ -38,7 +39,7 @@ public sealed class RegionSession
     }
     public bool Wheel(int delta,PointD pointer,double maximum)
     {
-        if(!Active || Selected is null)return false;
+        if(!Active || Selected is null || (!Locked && !Selected.Shape.Contains(pointer)))return false;
         Locked=true;
         Scale=Math.Clamp(Scale*Math.Pow(1.2,Math.Clamp(delta/120d,-100,100)),1,maximum);
         Crop=RegionCrop.Zoom(Selected.Shape.Bounds,Crop,Scale,pointer);return true;
@@ -58,7 +59,7 @@ public sealed class RegionSession
         var x=a.Shape.Bounds;var y=b.Shape.Bounds;
         if(Math.Abs(x.X-y.X)>=3 || Math.Abs(x.Y-y.Y)>=3 || Math.Abs(x.Width-y.Width)>=3 || Math.Abs(x.Height-y.Height)>=3)return false;
         if(a.Shape.IsRectangle)return true;
-        return a.Shape.MaskSimilarity(b.Shape)>.90;
+        return a.Shape.MaskSimilarity(b.Shape)>.90 && a.Shape.BoundaryMatches(b.Shape);
     }
 }
 

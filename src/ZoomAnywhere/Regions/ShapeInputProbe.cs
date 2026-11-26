@@ -20,11 +20,13 @@ internal static class ShapeInputProbe
             form.Paint+=(_,e)=>
             {
                 e.Graphics.Clear(Color.FromArgb(20,20,20));using var fill=new SolidBrush(Color.LightPink);e.Graphics.FillEllipse(fill,120,150,264,264);
-                e.Graphics.FillRectangle(Brushes.Purple,210,190,90,170);using var font=new Font("Segoe UI",20);e.Graphics.DrawString("Native window",font,Brushes.White,24,25);
+                e.Graphics.FillRectangle(Brushes.Purple,210,190,90,170);e.Graphics.FillEllipse(Brushes.Black,226,230,12,12);e.Graphics.FillEllipse(Brushes.Black,270,230,12,12);
+                using var font=new Font("Segoe UI",20);e.Graphics.DrawString("Native window",font,Brushes.White,24,25);
             };return form;
         });
         var hwnd=source.Handle;var geometry=WindowGeometry.Read(hwnd);var center=new Point((int)geometry.Client.X+252,(int)geometry.Client.Y+282);
         var blank=new Point((int)geometry.Client.X+800,(int)geometry.Client.Y+550);
+        using var child=new ForeignWindowFixture(hwnd);
         InputService? service=null;
         try
         {
@@ -49,10 +51,24 @@ internal static class ShapeInputProbe
             var frame=WindowGeometry.Read(hwnd).Frame;NativeMethods.SetWindowPos(hwnd,0,0,0,(int)frame.Width-20,(int)frame.Height,0x16);
             Wait(()=>input.RegionStatus?.Active==false,"capture/geometry cancellation");ProbeInput.Wheel(120);Pump(160);
             Check(wheels==1,"Capture cancellation leaked the held gesture to page zoom.");ProbeInput.Chord(false);chord=false;Pump(120);
-            input.UpdateSettings(new());Pump(180);var before=spaces;chord=true;ProbeInput.Chord(true);ProbeInput.Wheel(120);Pump(160);ProbeInput.Chord(false);chord=false;
-            Check(spaces>before && wheels==2,"Unapproved context did not retain ordinary keyboard/wheel input.");
+            var passedBefore=input.TraceLog.Count(t=>t.Contains("wheel-passed-through"));
+            chord=true;ProbeInput.Chord(true);Wait(()=>input.RegionStatus?.Target is not null,"context-loss gesture");
+            child.Show(780,530);ProbeInput.SetCursorPos(blank.X,blank.Y);Pump(200);
+            child.Hide();ProbeInput.SetCursorPos(center.X,center.Y);Wait(()=>input.ProbeEligibility(),"return after pointer context loss");
+            ProbeInput.Wheel(120);Pump(120);
+            var timerRestored=input.TraceLog.Count(t=>t.Contains("wheel-passed-through"))>passedBefore;
+            ProbeInput.Chord(false);chord=false;Pump(120);
+            passedBefore=input.TraceLog.Count(t=>t.Contains("wheel-passed-through"));
+            child.Show(780,530);Pump(100);
+            chord=true;ProbeInput.Chord(true);Wait(()=>input.RegionStatus?.Target is not null,"immediate context-loss gesture");
+            ProbeInput.SetCursorPos(blank.X,blank.Y);ProbeInput.Wheel(120);Pump(120);
+            var hookRestored=input.TraceLog.Count(t=>t.Contains("wheel-passed-through"))>passedBefore;
+            child.Hide();ProbeInput.SetCursorPos(center.X,center.Y);ProbeInput.Chord(false);chord=false;Pump(120);
+            Check(timerRestored && hookRestored,$"Approval loss failed to restore wheel input: timer-before-wheel={timerRestored}, wheel-before-timer={hookRestored}.");
+            input.UpdateSettings(new());Pump(180);var before=spaces;var wheelBefore=wheels;chord=true;ProbeInput.Chord(true);ProbeInput.Wheel(120);Pump(160);ProbeInput.Chord(false);chord=false;
+            Check(spaces>before && wheels==wheelBefore+1,"Unapproved context did not retain ordinary keyboard/wheel input.");
             File.WriteAllLines(report+".trace.txt",input.TraceLog);
-            return "PASS real Windows low-level hook routing on an owned native window: no-target isolation, hover circle/exterior hit, bounded zoom, desktop identity, Esc/release, capture-failure isolation and unapproved key/wheel pass-through. Diagnostic uses guarded synthetic OS input; no foreground/pointer providers are substituted.";
+            return "PASS real Windows low-level hook routing on an owned native window: no-target isolation, hover circle/exterior hit, bounded zoom, desktop identity, Esc/release, capture-failure isolation, pointer approval loss in both event orders and unapproved key/wheel pass-through. Diagnostic uses guarded synthetic OS input; no foreground/pointer providers are substituted.";
         }
         catch{if(service is not null)File.WriteAllLines(report+".trace.txt",service.TraceLog);throw;}
         finally{if(chord)ProbeInput.Chord(false);ProbeInput.SetCursorPos(original.X,original.Y);}
