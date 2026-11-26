@@ -53,7 +53,7 @@ internal static class RegionIntegrationProbe
                 if(stage==1 && !state.Active)throw new InvalidOperationException("Static capture ended before the hold completed: "+state.Message);
                 switch(stage)
                 {
-                    case 0 when state.Active && state.Message.StartsWith("Region ·",StringComparison.Ordinal):
+                    case 0 when state.Active && state.Target is not null:
                         engine.Wheel(240,pointer);zoomAt=watch.ElapsedMilliseconds;stage++;break;
                     case 1 when state.Locked && state.Scale>1.4 && watch.ElapsedMilliseconds-zoomAt>2600:
                         child.Show((int)pointer.X-screen.Bounds.X+60,(int)pointer.Y-screen.Bounds.Y+30);stage++;break;

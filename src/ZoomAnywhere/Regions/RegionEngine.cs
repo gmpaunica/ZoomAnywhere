@@ -11,7 +11,7 @@ using ZoomAnywhere.Rendering;
 
 namespace ZoomAnywhere.Regions;
 
-internal sealed record RegionEngineStatus(bool Active,bool Drawing,bool Locked,double Scale,string Message,bool Available=true,long RequestId=0);
+internal sealed record RegionEngineStatus(bool Active,bool Drawing,bool Locked,double Scale,string Message,bool Available=true,long RequestId=0,RegionCandidate? Target=null,nint Source=0);
 
 internal sealed class RegionEngine : IDisposable
 {
@@ -21,7 +21,7 @@ internal sealed class RegionEngine : IDisposable
     private readonly ConcurrentQueue<PointD> drawnPoints=new();
     private readonly RegionSession session=new();
     private readonly ShapeCache shapes=new();
-    private readonly BoxDetector detector=new();
+    private readonly ShapeDetector detector=new();
     private readonly Func<nint>? foreground;
     private readonly Func<PointD>? pointerProvider;
     private AppSettings settings;
@@ -118,8 +118,6 @@ internal sealed class RegionEngine : IDisposable
     {
         if(guard is null)return;
         var values=detected.Where(c=>guard.Allows(c.Shape)).ToList();
-        var client=RegionShape.Rectangle(guard.Geometry.ClientInFrame);
-        if(guard.Allows(client))values.Add(new(client,0,"Window",true));
         if(shapes.TryGet(guard.Token,guard.LogicalWidth,guard.LogicalHeight,out var saved) && saved is not null)
         {
             var mapped=saved.Scale(guard.Geometry.Dpi/96d).Translate(new(guard.Geometry.ClientInFrame.X,guard.Geometry.ClientInFrame.Y));
@@ -157,11 +155,11 @@ internal sealed class RegionEngine : IDisposable
             }),TaskScheduler.Default);
         }
         var selected=drawing?(drawingShape??RegionShape.Rectangle(guard.Geometry.ClientInFrame)):session.Selected?.Shape;
-        if(selected is null){renderer.Hide();ShowHud("No box found · Tab: window · Draw a custom area",false);Publish("No box found — draw an area");return;}
+        if(selected is null){renderer.Hide();ShowHud("No shape selected · Point at a boundary or draw an area",false);Publish("No shape selected");return;}
         if(!InspectionSafety.Allows(selected,session.Crop,guard.Geometry.ClientInFrame,drawing || session.Scale<=1.0001,guard.Allows)){if(drawing){renderer.Hide();Publish("That area includes another app");}else StopCore("Region or sampled source includes another app");return;}
         renderer.Draw(texture,selected,drawing?selected.Bounds:session.Crop,guard.Geometry.Origin,drawing || session.Scale<=1.0001);
         if(drawing)ShowHud(freehand?"Freehand":"Rectangle",true);
-        else if(session.Scale<=1.0001)ShowHud($"{session.Selected!.Label} · Scroll to zoom · Tab: {session.CandidateCount} areas",false);
+        else if(session.Scale<=1.0001)ShowHud($"{session.Selected!.Label} · Scroll to zoom · Tab: change area",false);
         else hud?.Hide();
         Publish(drawing?"Drawing custom region":session.Selected is null?"Finding regions…":$"{session.Selected.Label} · {session.Scale:0.0}×");
     }
@@ -170,7 +168,13 @@ internal sealed class RegionEngine : IDisposable
     {
         if(guard is null || hud is null)return;
         var client=guard.Geometry.Client;
-        hud.Present(text,new((int)client.X+12,(int)client.Y+10),draw,settings.Theme);
+        var location=new Point((int)client.X+12,(int)client.Y+10);
+        if(!draw)
+        {
+            if(session.Selected is {} selected)location=new((int)(guard.Geometry.Frame.X+selected.Shape.Bounds.X),(int)(guard.Geometry.Frame.Y+selected.Shape.Bounds.Bottom+10));
+            else if(TryPointer(out var p))location=new((int)p.X+18,(int)p.Y+24);
+        }
+        hud.Present(text,location,draw,settings.Theme);
     }
     private PointD ToFrame(PointD screen)=>new(screen.X-guard!.Geometry.Frame.X,screen.Y-guard.Geometry.Frame.Y);
     private bool TryPointer(out PointD point)
@@ -198,7 +202,7 @@ internal sealed class RegionEngine : IDisposable
         if(capture is not null){capture.FrameAvailable-=FrameReady;capture.Dispose();capture=null;}guard=null;
         while(drawnPoints.TryDequeue(out _)){}Publish(message);
     }
-    private void Publish(string message,bool available=true)=>Volatile.Write(ref status,new(session.Active,drawing,session.Locked,session.Scale,message,available&&gpu is not null&&renderer is not null,activeRequest));
+    private void Publish(string message,bool available=true)=>Volatile.Write(ref status,new(session.Active,drawing,session.Locked,session.Scale,message,available&&gpu is not null&&renderer is not null,activeRequest,session.Selected,guard?.Token.Handle??0));
     private void Protect(Action action){try{action();}catch(Exception ex){StopCore(ex.Message);}}
     private void FrameReady(){if(window?.Handle is { } h && h!=0)NativeMethods.PostMessage(h,0x8008,0,0);}
     private void Post(Action action)

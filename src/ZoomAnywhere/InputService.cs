@@ -18,6 +18,11 @@ internal sealed class InputService : IDisposable
     private readonly RecoveryGuard recovery;
     private readonly InputGate gate=new();
     private readonly HoldState hold=new();
+    private readonly ShapeWheelLease shapeWheel=new();
+    private readonly Func<nint,bool>? diagnosticInputTarget;
+    private readonly ConcurrentQueue<string> trace=[];
+    private nint acceptedRoot;
+    private uint acceptedSourcePid,acceptedPointerPid;
     private readonly HashSet<int> pressed=[];
     private readonly HashSet<int> hudButtons=[];
     private AppSettings settings;
@@ -35,10 +40,12 @@ internal sealed class InputService : IDisposable
     private Exception? startupError;
     private ServiceStatus status=new(true,false,1,"Starting…",false);
     internal ServiceStatus Status=>Volatile.Read(ref status);
+    internal RegionEngineStatus? RegionStatus=>regions?.Status;
+    internal string[] TraceLog=>trace.ToArray();
 
-    internal InputService(AppSettings settings,bool startPaused,RecoveryGuard recovery)
+    internal InputService(AppSettings settings,bool startPaused,RecoveryGuard recovery,Func<nint,bool>? diagnosticInputTarget=null)
     {
-        this.settings=settings;this.recovery=recovery;paused=startPaused;targets=new(settings);
+        this.settings=settings;this.recovery=recovery;this.diagnosticInputTarget=diagnosticInputTarget;paused=startPaused;targets=new(settings);
         thread=new(Run){IsBackground=true,Name="ZoomAnywhere input"};thread.SetApartmentState(ApartmentState.STA);thread.Start();
         if(!ready.Wait(15000)){Dispose();throw new InvalidOperationException("Input service did not start in time.");}
         if(startupError is not null){Dispose();throw new InvalidOperationException("Input service could not start.",startupError);}
@@ -49,7 +56,7 @@ internal sealed class InputService : IDisposable
         {
             window=new(this);CreateSession();regions=new(settings);
             mouseCallback=MouseHook;keyCallback=KeyHook;
-            foregroundCallback=(_,_,_,_,_,_,_)=>{Cancel();targets.Invalidate();Publish();};
+            foregroundCallback=(_,_,_,_,_,_,_)=>{Cancel(true);targets.Invalidate();Publish();};
             destroyCallback=(_,_,hwnd,obj,child,_,_)=>{if(obj==0 && child==0)regions.RemoveWindow(hwnd);};
             var module=NativeMethods.GetModuleHandle(null);
             mouseHook=NativeMethods.SetWindowsHookEx(14,mouseCallback,module,0);keyHook=NativeMethods.SetWindowsHookEx(13,keyCallback,module,0);
@@ -83,7 +90,21 @@ internal sealed class InputService : IDisposable
     }
     private bool Held()=>pressed.Contains(settings.Activation.Key)&&(Modifiers()&settings.Activation.Modifiers)==settings.Activation.Modifiers;
     private bool Eligible(NativeMethods.Point? point=null)=>!paused&&!recording&&hotkey&&recovery.IsAlive&&displayNeutral&&!targets.OtherMagnifierRunning&&targets.FreshEligibility(point).Allowed;
-    private void Cancel(){hold.Cancel();session?.Reset();regions?.Stop();}
+    private void Cancel(bool releaseWheel=false){hold.Cancel();if(releaseWheel)shapeWheel.Release();session?.Reset();regions?.Stop();}
+    private bool OriginalShapeContext(NativeMethods.Point point)
+    {
+        var front=ProcessIdentity.Root(NativeMethods.GetForegroundWindow());var hit=ProcessIdentity.PointerWindow(point);var pid=ProcessIdentity.ProcessId(hit);
+        return front==acceptedRoot && front!=0 && ProcessIdentity.ProcessId(front)==acceptedSourcePid && ProcessIdentity.Root(hit)==front &&
+            (pid==acceptedSourcePid || pid==acceptedPointerPid || targets.FreshEligibility(point).Allowed);
+    }
+    private void Note(string operation)
+    {
+        if(diagnosticInputTarget is null)return;
+        var state=regions?.Status;
+        trace.Enqueue($"{Environment.TickCount64} {operation}; mode={settings.Mode}; hold={hold.Active}; wheelLease={shapeWheel.Owned}; target={state?.Target?.Label??"none"}; bounds={state?.Target?.Shape.Bounds}; points={state?.Target?.Shape.Points.Length??0}; scale={state?.Scale:0.00}; source={state?.Source}; status={state?.Message}");
+        while(trace.Count>128)trace.TryDequeue(out _);
+    }
+    internal bool ProbeEligibility(){var value=false;Schedule(()=>value=Eligible(),true);return value;}
     private nint KeyHook(int code,nint message,nint data)
     {
         if(code<0)return NativeMethods.CallNextHookEx(keyHook,code,message,data);
@@ -92,10 +113,11 @@ internal sealed class InputService : IDisposable
             var raw=Marshal.PtrToStructure<NativeMethods.KeyData>(data);var key=(int)raw.Key;var down=(int)message is 0x100 or 0x104;
             ReconcileRegionHold();
             if(down)pressed.Add(key);else pressed.Remove(key);
+            if(!down && (key==settings.Activation.Key || (Modifiers(key,false)&settings.Activation.Modifiers)!=settings.Activation.Modifiers))shapeWheel.Release();
             if(!down && hold.Active && (key==settings.Activation.Key || (Modifiers(key,false)&settings.Activation.Modifiers)!=settings.Activation.Modifiers))Cancel();
             if(!down && key==settings.Activation.Key)hold.Release();
             if(gate.HasConsumedKey(key)){gate.Key(key,down,false);return 1;}
-            if(!recording && down && (raw.Flags&0x10)==0 && !gate.HasForwardedKey(key))
+            if(!recording && down && ((raw.Flags&0x10)==0 || diagnosticInputTarget?.Invoke(ProcessIdentity.Root(NativeMethods.GetForegroundWindow()))==true) && !gate.HasForwardedKey(key))
             {
                 var modifiers=Modifiers(key,true);
                 if(key==settings.Draw.Key && modifiers==settings.Draw.Modifiers && Eligible() && !AnyButton() && Probe(settings.Draw) is null)
@@ -109,7 +131,13 @@ internal sealed class InputService : IDisposable
                 {
                     var allowed=Eligible()&&!AnyButton()&&(settings.Mode==ZoomMode.Screen||regions?.Status.Available==true)&&Probe(settings.Activation) is null;
                     if(hold.Press(allowed))
-                    {gate.ConsumeKeyDown(key);if(settings.Mode==ZoomMode.AutoRegion)regionRequest=regions!.Begin(ProcessIdentity.Root(NativeMethods.GetForegroundWindow()));Publish();return 1;}
+                    {
+                        gate.ConsumeKeyDown(key);
+                        if(settings.Mode==ZoomMode.AutoRegion)
+                        {acceptedRoot=ProcessIdentity.Root(NativeMethods.GetForegroundWindow());acceptedSourcePid=ProcessIdentity.ProcessId(acceptedRoot);acceptedPointerPid=ProcessIdentity.ProcessId(ProcessIdentity.PointerWindow());shapeWheel.Accept();regionRequest=regions!.Begin(acceptedRoot);}
+                        Note("activation-accepted");Publish();return 1;
+                    }
+                    Note("activation-rejected");
                 }
                 if(hold.Active && key==9 && settings.Mode==ZoomMode.AutoRegion && regions?.Status.Locked!=true)
                 {gate.ConsumeKeyDown(key);regions!.Cycle(modifiers.HasFlag(ShortcutModifiers.Shift));return 1;}
@@ -133,6 +161,15 @@ internal sealed class InputService : IDisposable
             if(msg is 0x20A or 0x20E)
             {
                 if(drawing)return 1;
+                if(settings.Mode==ZoomMode.AutoRegion && shapeWheel.Consume(Held(),OriginalShapeContext(mouse.Point)))
+                {
+                    if(hold.Active)
+                    {
+                        if(msg==0x20E || paused || recording || !recovery.IsAlive || !displayNeutral || targets.OtherMagnifierRunning)Cancel();
+                        else regions!.Wheel(unchecked((short)(mouse.Data>>16)),p);
+                    }
+                    Note("shape-wheel-consumed");return 1;
+                }
                 if(hold.Active)
                 {
                     if(msg==0x20E || !Eligible(mouse.Point)){Cancel();return 1;}
@@ -141,6 +178,7 @@ internal sealed class InputService : IDisposable
                     CheckError();return 1;
                 }
                 if(session.IsZoomed){Cancel();return 1;}
+                Note("wheel-passed-through");
             }
             if(msg is 0x201 or 0x202 or 0x204 or 0x205 or 0x207 or 0x208 or 0x20B or 0x20C)
             {
@@ -190,9 +228,9 @@ internal sealed class InputService : IDisposable
             !displayNeutral||targets.OtherMagnifierRunning?"Close the other magnifier before zooming":settings.ApprovedApps.Length==0?"Approve an app to begin":r is {Available:false}?r.Message:targets.Snapshot.Eligibility.Reason;
         Volatile.Write(ref status,new(paused,zoomed,session?.IsZoomed==true?session.Current.Scale:r?.Scale??1,text,hotkey));
     }
-    internal void Reset()=>Schedule(()=>{Cancel();CheckError();Publish();},true);
+    internal void Reset()=>Schedule(()=>{Cancel(true);CheckError();Publish();},true);
     internal void TogglePause()=>Schedule(Toggle);
-    private void Toggle(){Cancel();if(!hotkey||!recovery.IsAlive){paused=true;Publish();return;}if(paused&&!session.TryResume()){pauseReason=session.Error;Publish();return;}paused=!paused;pauseReason=null;CheckError();Publish();}
+    private void Toggle(){Cancel(true);if(!hotkey||!recovery.IsAlive){paused=true;Publish();return;}if(paused&&!session.TryResume()){pauseReason=session.Error;Publish();return;}paused=!paused;pauseReason=null;CheckError();Publish();}
     private string? Probe(ShortcutBinding binding)
     {
         if(hotkey && binding==settings.Pause)return null;
@@ -210,19 +248,19 @@ internal sealed class InputService : IDisposable
     }
     internal void SetRecording(bool value)=>Schedule(()=>
     {
-        Cancel();recording=value;
+        Cancel(true);recording=value;
         if(value){if(hotkey)NativeMethods.UnregisterHotKey(window!.Handle,hotkeyId);hotkey=false;}
         else ReservePause(settings.Pause);
         Publish();
     },true);
     internal void UpdateSettings(AppSettings next)=>Schedule(()=>
     {
-        next.Validate();Cancel();if(session.IsZoomed)throw new InvalidOperationException("Display could not reset; restart before changing settings.");
+        next.Validate();Cancel(true);if(session.IsZoomed)throw new InvalidOperationException("Display could not reset; restart before changing settings.");
         foreach(var binding in new[]{next.Activation,next.Draw,next.Pause})if(Probe(binding) is {} conflict)throw new ArgumentException(conflict);
         ReservePause(next.Pause,true);session.Dispose();settings=next;targets.Update(next);CreateSession();regions!.Update(next);Publish();
     },true);
     internal void ResetForSystemChange(bool displayChanged=false)=>Schedule(()=>
-    {Cancel();targets.Invalidate();if(!displayChanged){pressed.Clear();hold.Release();gate.Clear();}if(!session.IsZoomed){session.Dispose();CreateSession();}CheckError();Publish();});
+    {Cancel(true);targets.Invalidate();if(!displayChanged){pressed.Clear();hold.Release();gate.Clear();}if(!session.IsZoomed){session.Dispose();CreateSession();}CheckError();Publish();});
     private void Schedule(Action action,bool wait=false)
     {
         if(disposed||window is null)return;

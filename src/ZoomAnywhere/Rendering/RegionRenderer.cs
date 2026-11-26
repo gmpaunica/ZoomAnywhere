@@ -85,7 +85,7 @@ internal sealed class RegionRenderer : IRegionRenderer
         }
         else context.DrawBitmap(image,new RawRectF(0,0,w,h),1,InterpolationMode.Linear,new RawRectF((float)(crop.X-imageOrigin.X),(float)(crop.Y-imageOrigin.Y),(float)(crop.Right-imageOrigin.X),(float)(crop.Bottom-imageOrigin.Y)),null);
         context.PopLayer();
-        using(var border=context.CreateSolidColorBrush(new Color4(.48f,.58f,.77f,.8f))) context.DrawGeometry(mask!,border,1.2f);
+        using(var border=context.CreateSolidColorBrush(new Color4(.10f,.66f,1f,.95f))) context.DrawGeometry(mask!,border,2.2f);
         context.EndDraw().CheckError();
         swap!.Present(0,PresentFlags.None).CheckError();Presented++;
         var bounds=new Rectangle((int)Math.Round(frameOrigin.X+region.Bounds.X),(int)Math.Round(frameOrigin.Y+region.Bounds.Y),w,h);
