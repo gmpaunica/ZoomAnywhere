@@ -41,6 +41,17 @@ public sealed record RegionShape
     }
     public RegionShape Translate(PointD delta)=>this with {Bounds=Bounds.Translate(delta),Points=Points.Select(p=>new PointD(p.X+delta.X,p.Y+delta.Y)).ToArray()};
     public RegionShape Scale(double factor)=>this with {Bounds=new(Bounds.X*factor,Bounds.Y*factor,Bounds.Width*factor,Bounds.Height*factor),Points=Points.Select(p=>new PointD(p.X*factor,p.Y*factor)).ToArray()};
+    public double MaskSimilarity(RegionShape other)
+    {
+        var a=Bounds;var b=other.Bounds;var union=0;var intersection=0;
+        for(var i=0;i<12;i++)for(var j=0;j<12;j++)
+        {
+            var first=Contains(new(a.X+(i+.5)*a.Width/12,a.Y+(j+.5)*a.Height/12));
+            var second=other.Contains(new(b.X+(i+.5)*b.Width/12,b.Y+(j+.5)*b.Height/12));
+            if(first||second)union++;if(first&&second)intersection++;
+        }
+        return union==0?0:intersection/(double)union;
+    }
     public bool Intersects(PixelRect rectangle)
     {
         if(!Bounds.Intersects(rectangle))return false;

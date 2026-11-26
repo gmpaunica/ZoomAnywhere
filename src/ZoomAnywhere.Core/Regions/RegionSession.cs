@@ -21,10 +21,12 @@ public sealed class RegionSession
         if(!Active || Locked)return;
         candidates=values.Where(c=>c.Shape.Contains(pointer)).OrderByDescending(c=>c.Manual).ThenBy(c=>c.ExplicitOnly).ThenByDescending(c=>Math.Floor(c.Confidence*10)).ThenBy(c=>c.Shape.Bounds.Width*c.Shape.Bounds.Height).ToArray();
         var keep=Selected is not null && Selected.Shape.Contains(pointer)?candidates.FirstOrDefault(c=>Same(c,Selected)):null;
-        // Preserve the actual preview boundary through small detector edge jitter.
-        // Explicit cycling remains stable; a newly discovered manual shape takes priority.
-        if(keep is null || (!cycled && !keep.Manual && candidates.FirstOrDefault()?.Manual==true))
-            Selected=candidates.FirstOrDefault(c=>!c.ExplicitOnly);
+        var best=candidates.FirstOrDefault(c=>!c.ExplicitOnly);
+        // Stabilize a matching boundary, not its entire enclosing parent. Entering a
+        // new nested target must update the preview before the first scroll.
+        if(keep is null || (!cycled && best is not null && !Same(best,keep) &&
+            (best.Manual || (!keep.Manual && best.Shape.Bounds.Width*best.Shape.Bounds.Height<keep.Shape.Bounds.Width*keep.Shape.Bounds.Height*.90))))
+            Selected=best;
         if(Selected is not null)Crop=Selected.Shape.Bounds;
     }
     public void Cycle(bool backwards)
@@ -50,7 +52,14 @@ public sealed class RegionSession
         Crop=RegionCrop.Pan(b,Crop,new(dx/Scale,dy/Scale));
     }
     public void End(){Active=false;Locked=false;Selected=null;Scale=1;Crop=default;candidates=[];cycled=false;}
-    private static bool Same(RegionCandidate a,RegionCandidate b)=>a.Manual==b.Manual && a.ExplicitOnly==b.ExplicitOnly && Math.Abs(a.Shape.Bounds.X-b.Shape.Bounds.X)<3 && Math.Abs(a.Shape.Bounds.Y-b.Shape.Bounds.Y)<3 && Math.Abs(a.Shape.Bounds.Width-b.Shape.Bounds.Width)<3 && Math.Abs(a.Shape.Bounds.Height-b.Shape.Bounds.Height)<3;
+    private static bool Same(RegionCandidate a,RegionCandidate b)
+    {
+        if(a.Manual!=b.Manual || a.ExplicitOnly!=b.ExplicitOnly || a.Shape.IsRectangle!=b.Shape.IsRectangle)return false;
+        var x=a.Shape.Bounds;var y=b.Shape.Bounds;
+        if(Math.Abs(x.X-y.X)>=3 || Math.Abs(x.Y-y.Y)>=3 || Math.Abs(x.Width-y.Width)>=3 || Math.Abs(x.Height-y.Height)>=3)return false;
+        if(a.Shape.IsRectangle)return true;
+        return a.Shape.MaskSimilarity(b.Shape)>.90;
+    }
 }
 
 public sealed class ShapeCache
