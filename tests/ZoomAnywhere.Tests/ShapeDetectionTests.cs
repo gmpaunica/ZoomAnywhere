@@ -32,6 +32,7 @@ internal static class ShapeDetectionTests
             Cv2.Rectangle(image,new Rect(140,100,320,300),color,-1);Cv2.Rectangle(image,new Rect(100,140,400,220),color,-1);
             foreach(var p in new[]{new OpenCvSharp.Point(140,140),new(460,140),new(140,360),new(460,360)})Cv2.Circle(image,p,40,color,-1);
             var region=Detect(image).FirstOrDefault(c=>IoU(c.Shape.Bounds,new(100,100,400,300))>.94);Check.True(region is not null);
+            Check.Equal("Rounded rectangle",region!.Label);
             Check.False(region!.Shape.Contains(new(103,103)));Check.True(region.Shape.Contains(new(300,105)));
         }),
         ("concave visible boundary preserves its notch",()=>

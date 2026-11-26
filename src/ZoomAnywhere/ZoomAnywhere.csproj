@@ -10,7 +10,7 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets/ZoomAnywhere.ico</ApplicationIcon>
     <AssemblyName>ZoomAnywhere</AssemblyName>
-    <Version>0.2.0</Version>
+    <Version>0.3.0</Version>
   </PropertyGroup>
   <ItemGroup><ProjectReference Include="../ZoomAnywhere.Core/ZoomAnywhere.Core.csproj" /></ItemGroup>
   <ItemGroup>

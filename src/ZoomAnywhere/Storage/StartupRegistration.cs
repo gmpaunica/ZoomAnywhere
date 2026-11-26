@@ -1,5 +1,6 @@
 using Microsoft.Win32;
 using System.Reflection;
+using ZoomAnywhere.Core;
 
 namespace ZoomAnywhere.Storage;
 
@@ -21,11 +22,21 @@ internal static class StartupRegistration
     {
         using var key=Registry.CurrentUser.CreateSubKey(Key) ?? throw new InvalidOperationException("Could not open startup settings.");
         if(!enabled) { key.DeleteValue("ZoomAnywhere",false); return; }
+        key.SetValue("ZoomAnywhere",Command(),RegistryValueKind.String);
+    }
+    internal static void Refresh(AppSettings settings)
+    {
+        using var key=Registry.CurrentUser.OpenSubKey(Key);
+        var registered=key?.GetValue("ZoomAnywhere",null,RegistryValueOptions.DoNotExpandEnvironmentNames) as string;
+        SettingsUpgrade.RefreshStartup(settings,registered,Command(),CaptureRollback,Set);
+    }
+    private static string Command()
+    {
         var process=Environment.ProcessPath ?? throw new InvalidOperationException("Application location is unavailable.");
         var command=Quote(process);
         if(Path.GetFileNameWithoutExtension(process).Equals("dotnet",StringComparison.OrdinalIgnoreCase))
             command+=" "+Quote(Assembly.GetExecutingAssembly().Location);
-        key.SetValue("ZoomAnywhere",command+" --background",RegistryValueKind.String);
+        return command+" --background";
     }
     private static string Quote(string value) => "\""+value+"\"";
 }

@@ -64,11 +64,25 @@ internal static class RegionDiagnostics
         if(actualHit!=sourceHandle)throw new InvalidOperationException($"Cross-thread hit mismatch: hit={actualHit} pid={ProcessIdentity.ProcessId(actualHit)}, source={sourceHandle}, overlay={renderer.Handle}, overlayEnabled={NativeMethods.IsWindowEnabled(renderer.Handle)}, frame={geometry.Frame}.");
         var sample=((int)(startY+20)*width+(int)(startX+20))*4;
         if(!first.AsSpan(sample,4).SequenceEqual(last.AsSpan(sample,4))) throw new InvalidOperationException("Captured source changed under overlay: possible feedback.");
-        var fps=frames/watch.Elapsed.TotalSeconds;
+        watch.Stop();var measured=watch.Elapsed.TotalSeconds;var fps=frames/measured;
         var metrics=$"{fps:0.0}fps; received={capture.Received}, painted={source.Painted}, events={eventsTicks*1000d/Stopwatch.Frequency:0}ms, rendering={renderTicks*1000d/Stopwatch.Frequency:0}ms, readback={readTicks*1000d/Stopwatch.Frequency:0}ms";
         if(fps<30) throw new InvalidOperationException("Live renderer is too slow: "+metrics);
-        SavePixels(output,400,280,report+".png");renderer.Hide();
-        return $"PASS WGC live window capture, freehand GPU clipping (outside alpha=0), source feedback exclusion and cleanup; {frames} frames / {watch.Elapsed.TotalSeconds:0.00}s = {fps:0.0} fps; source {width}×{first.Length/(width*4)}.";
+        SavePixels(output,400,280,report+".png");
+        var circleFrame=capture.TakeFrame();var circleWait=Stopwatch.StartNew();
+        while(circleFrame is null && circleWait.ElapsedMilliseconds<1000){Thread.Sleep(5);circleFrame=capture.TakeFrame();}
+        using(circleFrame)
+        {
+            if(circleFrame is null)throw new InvalidOperationException("No circle verification frame.");
+            using var texture=GpuDevice.Texture(circleFrame.Surface);
+            var circle=RegionShape.Freehand(Enumerable.Range(0,96).Select(i=>{var a=i*Math.PI/48;return new PointD(startX+100+100*Math.Cos(a),startY+100+100*Math.Sin(a));}));
+            renderer.CaptureNextOutputForProbe=true;
+            renderer.Draw(texture,circle,RegionCrop.Zoom(circle.Bounds,circle.Bounds,2,new(startX+100,startY+100)),geometry.Origin,false);
+            var circular=renderer.ReadOutput();var corner=(3*200+3)*4+3;var center=(100*200+100)*4+3;
+            SavePixels(circular,200,200,report+".circle.png");
+            if(circular[corner]!=0 || circular[center]<250)throw new InvalidOperationException($"Circle output invalid: corner alpha={circular[corner]}, center alpha={circular[center]}, bytes={circular.Length}, bounds={circle.Bounds}.");
+        }
+        renderer.Hide();
+        return $"PASS live WGC, exact concave and circle masks (exterior alpha=0), composed output, cross-thread hit testing, source independence and cleanup; {frames} frames / {measured:0.00}s = {fps:0.0} fps; source {width}×{first.Length/(width*4)}.";
     }
 
     internal static void SavePixels(byte[] bytes,int width,int height,string path)

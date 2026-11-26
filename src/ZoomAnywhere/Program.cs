@@ -24,6 +24,8 @@ internal static class Program
                     "--native-probe" => NativeDiagnostics.Probe(),
                     "--region-probe" => Rendering.RegionDiagnostics.Probe(report),
                     "--region-integration" => Regions.RegionIntegrationProbe.Run(),
+                    "--shape-input-probe" => Regions.ShapeInputProbe.Run(report),
+                    "--browser-shape-probe" => Regions.BrowserShapeProbe.Run(report),
                     "--region-child" => Regions.ForeignWindowFixture.RunChild(report),
                     "--smoke-test" => IntegrationDiagnostics.HostSmoke(),
                     "--recovery-probe" => IntegrationDiagnostics.RecoverySmoke(),

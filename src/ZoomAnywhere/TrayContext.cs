@@ -35,7 +35,7 @@ internal sealed class TrayContext : ApplicationContext
         transaction=new(settings,Persist,StartupRegistration.Set,input.UpdateSettings,StartupRegistration.CaptureRollback);
         if(loaded.Migrated)
         {
-            try { Persist(settings); loadError="Updated to 0.2. Hold "+settings.Activation.DisplayText+" and scroll to zoom. Release to restore. Your previous settings were backed up."; }
+            try { Persist(settings); loadError="Hold "+settings.Activation.DisplayText+" and point at a visible shape. Scroll inside its highlighted outline; release to restore. Your previous settings were backed up."; }
             catch(Exception ex) { loadError="Your settings were migrated in memory. Saving the backup failed: "+ex.Message; }
         }
         icon=AppArtwork.CreateIcon();
@@ -62,6 +62,8 @@ internal sealed class TrayContext : ApplicationContext
         SystemEvents.SessionSwitch+=OnSession;
         SystemEvents.PowerModeChanged+=OnPower;
         SystemEvents.DisplaySettingsChanged+=OnDisplay;
+        if(!migrationPending)
+            try{StartupRegistration.Refresh(settings);}catch(Exception ex){loadError="Startup path could not be updated: "+ex.Message;}
         if(loaded.FirstRun || !background) ShowSettings();
     }
 

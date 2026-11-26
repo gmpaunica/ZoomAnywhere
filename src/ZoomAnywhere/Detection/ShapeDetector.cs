@@ -43,7 +43,7 @@ public sealed class ShapeDetector : IRegionDetector
                 label=ratio<1.10?"Circle":"Ellipse";confidence=.97;
             }
             else if(extent>.78 && Cv2.IsContourConvex(coarse) && Aligned(coarse)>=.45)
-            {label=extent>.96?"Rectangle":"Rounded rectangle";confidence=.94;}
+            {label=coarse.Length==4 && fine.Length<=8 && extent>.96?"Rectangle":"Rounded rectangle";confidence=.94;}
             else if(coarse.Length>16 || extent<.25 || area/(perimeter*perimeter)<.010)continue;
             var points=fine.Select(p=>new PointD(p.X/scale,p.Y/scale)).ToArray();
             RegionShape shape;

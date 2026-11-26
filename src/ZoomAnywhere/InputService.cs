@@ -105,6 +105,7 @@ internal sealed class InputService : IDisposable
         while(trace.Count>128)trace.TryDequeue(out _);
     }
     internal bool ProbeEligibility(){var value=false;Schedule(()=>value=Eligible(),true);return value;}
+    internal ZoomTransform ProbeDesktopTransform(){var value=ZoomTransform.Identity;Schedule(()=>value=native.Read(),true);return value;}
     private nint KeyHook(int code,nint message,nint data)
     {
         if(code<0)return NativeMethods.CallNextHookEx(keyHook,code,message,data);

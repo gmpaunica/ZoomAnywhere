@@ -38,6 +38,8 @@ internal sealed class RegionRenderer : IRegionRenderer
     private int width,height;
     private Rectangle lastWindowBounds;
     private bool visible;
+    private byte[]? probeOutput;
+    internal bool CaptureNextOutputForProbe {get;set;}
     internal nint Handle=>window.Handle;
     internal long Presented {get;private set;}
 
@@ -87,6 +89,11 @@ internal sealed class RegionRenderer : IRegionRenderer
         context.PopLayer();
         using(var border=context.CreateSolidColorBrush(new Color4(.10f,.66f,1f,.95f))) context.DrawGeometry(mask!,border,2.2f);
         context.EndDraw().CheckError();
+        probeOutput=null;
+        if(CaptureNextOutputForProbe)
+        {
+            using var drawn=swap!.GetBuffer<ID3D11Texture2D>(0);probeOutput=gpu.ReadPixels(drawn);CaptureNextOutputForProbe=false;
+        }
         swap!.Present(0,PresentFlags.None).CheckError();Presented++;
         var bounds=new Rectangle((int)Math.Round(frameOrigin.X+region.Bounds.X),(int)Math.Round(frameOrigin.Y+region.Bounds.Y),w,h);
         if(!visible || bounds!=lastWindowBounds)
@@ -112,7 +119,7 @@ internal sealed class RegionRenderer : IRegionRenderer
     }
 
     internal byte[] ReadOutput()
-    {if(swap is null)return [];using var back=swap.GetBuffer<ID3D11Texture2D>(0);return gpu.ReadPixels(back);}
+    {if(probeOutput is not null)return probeOutput;if(swap is null)return [];using var back=swap.GetBuffer<ID3D11Texture2D>(0);return gpu.ReadPixels(back);}
     public void Hide(){NativeMethods.SetWindowPos(window.Handle,0,0,0,0,0,0x97);visible=false;}
     public void Dispose()
     {Hide();context.Target=null;mask?.Dispose();clippedSource?.Dispose();output?.Dispose();swap?.Dispose();visual.Dispose();target.Dispose();composition.Dispose();context.Dispose();device.Dispose();factory.Dispose();window.Dispose();}

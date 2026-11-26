@@ -30,6 +30,11 @@ public static class ShortcutRecorder
 
 public static class SettingsUpgrade
 {
+    public static bool RefreshStartup(AppSettings settings,string? registered,string expected,Func<Action> rollback,Action<bool> startup)
+    {
+        if(!settings.StartAtLogin || string.Equals(registered,expected,StringComparison.OrdinalIgnoreCase))return false;
+        Save(settings,_=>{},rollback,startup);return true;
+    }
     public static void Save(AppSettings settings,Action<AppSettings> persist,Func<Action> startupRollback,Action<bool> startup)
     {
         settings.Validate();var rollback=settings.StartAtLogin?startupRollback():null;

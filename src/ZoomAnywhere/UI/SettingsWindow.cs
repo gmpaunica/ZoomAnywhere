@@ -58,7 +58,7 @@ internal sealed class SettingsWindow : W.Window
         }
         C.Grid.SetRow(nav,1);side.Children.Add(nav);
         var bottom=new C.StackPanel {Margin=new W.Thickness(18,20,18,20)};statusText=Text("Ready",11,true);statusText.TextTrimming=W.TextTrimming.CharacterEllipsis;statusText.TextWrapping=W.TextWrapping.NoWrap;statusText.Margin=new W.Thickness(0,0,0,9);bottom.Children.Add(statusText);
-        pause=Button("Pause",()=>this.togglePause());pause.HorizontalContentAlignment=W.HorizontalAlignment.Center;bottom.Children.Add(pause);var version=Text("VERSION 0.2",10,true);version.Margin=new W.Thickness(1,16,0,0);bottom.Children.Add(version);C.Grid.SetRow(bottom,2);side.Children.Add(bottom);root.Children.Add(side);
+        pause=Button("Pause",()=>this.togglePause());pause.HorizontalContentAlignment=W.HorizontalAlignment.Center;bottom.Children.Add(pause);var version=Text("VERSION "+typeof(SettingsWindow).Assembly.GetName().Version?.ToString(2),10,true);version.Margin=new W.Thickness(1,16,0,0);bottom.Children.Add(version);C.Grid.SetRow(bottom,2);side.Children.Add(bottom);root.Children.Add(side);
         var main=new C.Grid {Margin=new W.Thickness(32,25,30,20)};
         main.RowDefinitions.Add(new(){Height=W.GridLength.Auto});main.RowDefinitions.Add(new(){Height=W.GridLength.Auto});main.RowDefinitions.Add(new(){Height=new W.GridLength(1,W.GridUnitType.Star)});main.RowDefinitions.Add(new(){Height=W.GridLength.Auto});
         var heading=Text(section,25);heading.FontWeight=W.FontWeights.SemiBold;main.Children.Add(heading);
@@ -104,7 +104,7 @@ internal sealed class SettingsWindow : W.Window
     }
     private void Zoom()
     {
-        var mode=Choices(new[]{("Auto region",ZoomMode.AutoRegion),("Screen",ZoomMode.Screen)},current.Mode,v=>Save(current with{Mode=v},true));
+        var mode=Choices(new[]{("Shapes",ZoomMode.AutoRegion),("Screen",ZoomMode.Screen)},current.Mode,v=>Save(current with{Mode=v},true));
         C.Button maximum=null!;
         maximum=Button($"{current.MaximumZoom:0.#}×  ▾",()=>
         {
@@ -115,7 +115,7 @@ internal sealed class SettingsWindow : W.Window
         });maximum.Width=88;
         Group("Zoom",Row("Zoom mode",current.Mode==ZoomMode.AutoRegion?"Recognize visual boundaries in any approved app.":"Magnify all displays together.",mode),Row("Maximum zoom","Scroll gradually up to this limit.",maximum));
         Group("Regions",Row("Preview and choose","Hold the activation shortcut. Tab cycles nested areas before zoom starts.",Keycap(current.Activation.DisplayText)),Row("Draw your own area","Rectangle or freehand. Press R or F while drawing.",Button("Draw shortcut…",()=>{section="Shortcuts";Build();})),Row("Remembered shapes","One per window. Follows moves; clears when resized or closed.",Text("On",12,true)));
-        var hint=Text("Recognition looks for visible box boundaries. When an area has no clear border, draw it yourself. Zoom stays inside the selected outline.",12,true);hint.Margin=new W.Thickness(3,0,4,10);page.Children.Add(hint);
+        var hint=Text("Recognition follows circles, ellipses, rounded cards and other visible closed boundaries across approved apps. Only the highlighted shape zooms. If no shape is selected, draw your own area.",12,true);hint.Margin=new W.Thickness(3,0,4,10);page.Children.Add(hint);
     }
     private W.FrameworkElement Keycap(string text)=>new C.Border {Child=Text(text,12),Background=Brush("Root"),CornerRadius=new W.CornerRadius(6),BorderBrush=Brush("Line"),BorderThickness=new W.Thickness(1),Padding=new W.Thickness(10,6,10,6)};
     private void Shortcuts()
