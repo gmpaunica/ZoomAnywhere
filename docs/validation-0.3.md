@@ -22,3 +22,23 @@ The correction is generic Windows capture plus local contour recognition. There 
 - This remains an unsigned portable preview. Clear visible boundaries are required for automatic recognition; it is not semantic recognition of objects inside pictures.
 
 Final review, package checksum, extracted-package verification and normal-app launch will be recorded below.
+
+## Recovered final review and fixes, 26 November 2026
+
+The interrupted session's fresh read-only review covered `5b107ec..d30d21e`. It found seven Important issues. Commit `dd7190e` addresses them:
+
+- Nested concave controls remain selectable inside ordinary panels. Multicolor picture detail prefers its enclosing frame while remaining available through Tab; flat panels prefer smaller controls. Three regressions failed before the fix and pass afterward.
+- Hover reaches distinct children close to their parent's size. Leaving a selection group clears its Tab preference. Both regressions failed before the fix and pass afterward.
+- Symmetric boundary-distance checks supplement area overlap, preventing deep narrow notches from inheriting an older mask or being deduplicated. Both regressions failed before the fix and pass afterward.
+- The first wheel refreshes geometry and selects using the wheel event's coordinates. An outside-outline unit regression and a native coordinator A-to-B fixture failed before the fix and pass afterward.
+- The input timer and mouse hook release wheel ownership on pointer approval loss, including after capture ends. The expanded native fixture reproduced both event orders failing before the fix. An uninterrupted passing rerun is still required.
+- Large ellipses are distinguished from the client perimeter. The new ellipse regression failed before the fix and passes, alongside the existing client-border rejection.
+- Color-channel edges preserve boundaries between equal-luminance colors. The new red/green circle regression failed before the fix and passes afterward.
+
+The full release build passes **149/149** console tests. The extracted self-contained package passes host startup/cleanup, exact circular/concave GPU clipping, transparent exterior, composed output, cross-thread hit testing, source independence, and native region coordination including the immediate first-wheel case. The GPU fixture measured **152 frames / 3.52 seconds = 43.2 fps** at 1920×1080.
+
+Foreground input reruns encountered cursor/context changes outside their controlled windows, so the new pointer-loss checks and the final HTML/PDF rerun are **pending**, not reported as passing. The browser diagnostic now uses real Tab input when its two-color fixture is ambiguous; the native avatar includes visible eyes, matching the three-color unit fixture. No physical keyboard/hardware acceptance claim is added.
+
+To finish that acceptance, close the normal app, leave mouse/keyboard idle and run the published executable with `--shape-input-probe artifacts/v3-final-input.txt`, then `--browser-shape-probe artifacts/v3-final-browser.txt`. Each command needs an absolute report path when launched from another directory. Diagnostics stop sending input if focus/pointer leaves their controlled window.
+
+Decisions retained: work stays on the local `feat/universal-shape-zoom` branch in the designated project folder, with 0.2 retained for rollback; multicolor recognition remains an ambiguity heuristic and may require Tab/manual drawing; semantic object segmentation and the previously listed hardware scenarios remain outside the verified result. No merge or remote publication is requested. Deferred minor: the README launch step says grey although the selection outline is cyan. Ordinary wheel lookup short-circuiting was addressed as part of the context-loss control-flow fix.
