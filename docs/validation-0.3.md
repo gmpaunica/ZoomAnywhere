@@ -42,3 +42,11 @@ Foreground input reruns encountered cursor/context changes outside their control
 To finish that acceptance, close the normal app, leave mouse/keyboard idle and run the published executable with `--shape-input-probe artifacts/v3-final-input.txt`, then `--browser-shape-probe artifacts/v3-final-browser.txt`. Each command needs an absolute report path when launched from another directory. Diagnostics stop sending input if focus/pointer leaves their controlled window.
 
 Decisions retained: work stays on the local `feat/universal-shape-zoom` branch in the designated project folder, with 0.2 retained for rollback; multicolor recognition remains an ambiguity heuristic and may require Tab/manual drawing; semantic object segmentation and the previously listed hardware scenarios remain outside the verified result. No merge or remote publication is requested. Deferred minor: the README launch step says grey although the selection outline is cyan. Ordinary wheel lookup short-circuiting was addressed as part of the context-loss control-flow fix.
+
+## Current portable delivery
+
+The rebuilt ZIP contains application revision `0.3.0+720065d7d6300541d6ef1d43876b480dc98a21c3`. SHA-256: `0490d23181a4cf888f014f94e10aaca6a9a254622d2de4b03e57677680481d98`. Its checksum file matches. A fresh extraction passes host smoke and region integration, including first-wheel event-coordinate selection.
+
+The published executable under `artifacts/ZoomAnywhere-0.3.0-win-x64` was launched normally; its ZoomAnywhere settings window has a native handle and responds. The real settings file is unchanged. Enabled start-at-login now points to this published 0.3 executable with `--background`. The app and its recovery helper remain running. Version 0.2 remains available.
+
+The native input/HTML/PDF checks above remain pending. Task 4 is deliberately open for that acceptance; implementations and the exact next steps are saved, so another session can continue without repeating the completed work.
